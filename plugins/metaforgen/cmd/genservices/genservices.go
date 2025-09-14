@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"metaforgen/config"
-	"metaforgen/servicegen"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/servicegen"
 )
 
 func RunServiceGeneration(workflowModulePath, configPath, modDir, outDir string) error {

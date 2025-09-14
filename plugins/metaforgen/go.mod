@@ -1,4 +1,4 @@
-module metaforgen
+module github.com/blueprint-uservices/bluebell/plugins/metaforgen
 
 go 1.23.0
 

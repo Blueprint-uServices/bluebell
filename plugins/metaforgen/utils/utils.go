@@ -2,7 +2,8 @@ package utils
 
 import (
 	"fmt"
-	"metaforgen/config"
+
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"

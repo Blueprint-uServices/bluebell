@@ -3,9 +3,10 @@ package main
 import (
 	"flag"
 	"fmt"
-	"metaforgen/cmd/genservices"
-	"metaforgen/cmd/genwiring"
 	"os"
+
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/cmd/genservices"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/cmd/genwiring"
 )
 
 func main() {

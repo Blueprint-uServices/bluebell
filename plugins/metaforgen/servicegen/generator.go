@@ -7,8 +7,8 @@ import (
 	"strings"
 	"text/template"
 
-	"metaforgen/config"
-	"metaforgen/utils"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/utils"
 )
 
 type ServiceData struct {

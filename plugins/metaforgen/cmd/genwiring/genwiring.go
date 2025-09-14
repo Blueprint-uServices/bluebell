@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"metaforgen/config"
-	"metaforgen/wiringgen"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
+	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/wiringgen"
 )
 
 func RunWiringGeneration(configPath, rootModuleName, workflowModulePath, outputDir string) error {

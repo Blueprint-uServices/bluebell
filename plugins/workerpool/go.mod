@@ -1,3 +1,3 @@
-module metaforsim/workerpool
+module github.com/blueprint-uservices/bluebell/plugins/workerpool
 
-go 1.22
+go 1.24.6
