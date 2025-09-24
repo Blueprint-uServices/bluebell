@@ -7,8 +7,8 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
-	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/utils"
+	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
+	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/utils"
 )
 
 type ServiceData struct {
@@ -39,9 +39,11 @@ type DownstreamCall struct {
 	APIName   string
 }
 
-func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string) error {
+func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string) (map[string]Dependency, error) {
 	tmpl := template.Must(template.New("service").Parse(ServiceSpecTemplate))
 	serverMap := map[string]config.Server{}
+	depMap := map[string]Dependency{}
+
 	for _, s := range cfg.Servers {
 		serverMap[s.Name] = s
 	}
@@ -50,10 +52,9 @@ func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string
 		serviceName := fmt.Sprintf("svc%s", server.Name)
 		serviceDir := filepath.Join(outDir, serviceName)
 		if err := os.MkdirAll(serviceDir, 0755); err != nil {
-			return err
+			return map[string]Dependency{}, err
 		}
 
-		depMap := map[string]Dependency{}
 		methodDownstreams := map[string][]DownstreamCall{}
 		var methods []MethodData
 
@@ -121,18 +122,18 @@ func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string
 		serviceFile := filepath.Join(serviceDir, serviceName+".go")
 		f, err := os.Create(serviceFile)
 		if err != nil {
-			return err
+			return map[string]Dependency{}, err
 		}
 		defer f.Close()
 
 		if err := tmpl.Execute(f, serviceData); err != nil {
-			return err
+			return map[string]Dependency{}, err
 		}
 
 		fmt.Println("Generated:", serviceFile)
 	}
 
-	return nil
+	return depMap, nil
 }
 
 type ModFileData struct {

@@ -1,4 +1,4 @@
-module github.com/blueprint-uservices/bluebell/plugins/metaforgen
+module github.com/blueprint-uservices/bluebell/plugins/metafor
 
 go 1.23.0
 

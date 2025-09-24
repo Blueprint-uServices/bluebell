@@ -34,7 +34,10 @@ func LoadConfig(path string) (SystemConfig, error) {
 	if err != nil {
 		return SystemConfig{}, err
 	}
+	return LoadConfigFromByte(data)
+}
+func LoadConfigFromByte(byteString []byte) (SystemConfig, error) {
 	var cfg SystemConfig
-	err = json.Unmarshal(data, &cfg)
+	err := json.Unmarshal(byteString, &cfg)
 	return cfg, err
 }

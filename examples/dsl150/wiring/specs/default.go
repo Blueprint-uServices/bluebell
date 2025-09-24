@@ -3,11 +3,23 @@ package specs
 import (
 	"errors"
 	"flag"
+	"fmt"
 
+	"github.com/blueprint-uservices/bluebell/plugins/metafor"
+	// "github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	// "github.com/blueprint-uservices/blueprint/plugins/goproc"
+	// "github.com/blueprint-uservices/blueprint/plugins/http"
+	// "github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
 )
 
 var dsl_file = flag.String("dsl_file", "", "Path to the dsl file for the metafor spec")
+var Default = cmdbuilder.SpecOption{
+	Name:        "default",
+	Description: "Deploys each service in a separate container with http, uses mongodb as NoSQL database backends, and applies distributed tracing",
+	Build:       makeDefaultSpec,
+}
 
 func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	flag.Parse()
@@ -15,13 +27,11 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 		return []string{}, errors.New("DSL file was not provided")
 	}
 
-	// COnvert the dsl file into usable json
-	// Run python3 metafor-json/main.py dsl_file
-	
-	// // For starting, use global retry value. Switch to API-Based in the future
+	// For starters, use global retry value. Switch to API-Based in the future
 	// apply_defaults := func(spec wiring.WiringSpec, serviceName string, workerpool_size int, queue_size int, retries int) string {
 	// 	// TODO: initialize the workerpool
 	// 	// TODO: initialize the queue_size
+
 	// 	workerpool.Instrument(serviceName, workerpool_size, queue_size)
 	// 	// TODO: initialize the retries
 	// 	http.Deploy(spec, serviceName)
@@ -29,13 +39,15 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	// 	return linuxcontainer.Deploy(spec, serviceName)
 	// }
 
-	// // Parse the generated json
-	// service_specs, err := bluebell.ParseMetaforSpec(*dsl_file)
-	// // Check for the error
+	// Parse the generated json
+	service_specs, err := metafor.ParseMetaforSpec(*dsl_file)
+	if err != nil {
+		panic(err)
+	}
 
 	// // Create workflow from the parsed spec
-	// list_of_services, err := bluebell.CreateWorkflow(spec, service_specs) // AUgment with package name, module name
-
+	list_of_services, err := metafor.CreateWorkflow("../", "workflow", "../", service_specs) // AUgment with package name, module name
+	fmt.Println(list_of_services)
 	// services := []string{}
 
 	// for _, service := range list_of_services {
@@ -43,5 +55,5 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	// 	services = append(services, sname)
 	// }
 
-	return services, nil
+	return []string{}, nil
 }

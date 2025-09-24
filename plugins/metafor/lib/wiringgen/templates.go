@@ -2,7 +2,7 @@ package wiringgen
 
 const GoModTemplate = `module {{.ModuleName}}
 
-go 1.20
+go 1.21
 
 require {{.WorkflowModulePath}} v0.0.0
 replace {{.WorkflowModulePath}} => ../{{.WorkflowModuleName}}

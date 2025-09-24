@@ -3,7 +3,7 @@ package utils
 import (
 	"fmt"
 
-	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
+	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"

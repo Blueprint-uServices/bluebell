@@ -7,8 +7,8 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/config"
-	"github.com/blueprint-uservices/bluebell/plugins/metaforgen/utils"
+	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
+	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/utils"
 )
 
 type DockerSpecData struct {
