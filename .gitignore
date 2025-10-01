@@ -1,2 +1,5 @@
 .vscode/
 plugins/metaforgen/output/*
+examples/dsl150/workflow/
+examples/dsl150/wiring/build/
+

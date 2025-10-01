@@ -1,7 +1,7 @@
 {
     "servers": [
         {
-            "name": "52",
+            "name": "server1",
             "qsize": 100,
             "threadpool": 1,
             "apis": {
@@ -9,7 +9,7 @@
                     "processing_rate": 10,
                     "downstream_services": [
                         {
-                            "source": "52",
+                            "source": "server1",
                             "target": "server2",
                             "api": "insert",
                             "blocking": true,

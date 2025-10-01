@@ -83,9 +83,9 @@ class DSLParser(ast.NodeVisitor):
         try:
             args = call_node.args
             return {
-                "source": args[1].s,
-                "target": args[0].s,
-                "api": args[2].s,
+                "source": args[1].value,
+                "target": args[0].value,
+                "api": args[2].value,
                 "blocking": True if (self._parse_value(args[3]) == "Constants.CLOSED") else False,
                 "timeout": self._parse_value(args[4]),
                 "retry": self._parse_value(args[5])
@@ -98,8 +98,8 @@ class DSLParser(ast.NodeVisitor):
 
         for key, val in zip(dict_node.keys, dict_node.values):
             if isinstance(val, ast.Call) and self._get_func_name(val.func) == "Work":
-                api_name = key.s
-                processing_rate = val.args[0].n
+                api_name = key.value
+                processing_rate = val.args[0].value
                 downstream_calls = []
 
                 if len(val.args) > 1 and isinstance(val.args[1], ast.List):
@@ -122,7 +122,7 @@ class DSLParser(ast.NodeVisitor):
     def _parse_server(self, node):
         call = node.value
         args = call.args
-        server_name = args[0].s
+        server_name = args[0].value
 
         api_var = args[1].id if isinstance(args[1], ast.Name) else None
         apis = {}
@@ -157,7 +157,7 @@ class DSLParser(ast.NodeVisitor):
     def _get_kwarg(self, call_node, kwarg_name):
         for kw in call_node.keywords:
             if kw.arg == kwarg_name:
-                return kw.value.n
+                return kw.value.value
         return None
 
     def get_json(self):
@@ -170,7 +170,6 @@ class DSLParser(ast.NodeVisitor):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Parse DSL and output JSON config")
     parser.add_argument("input_file", help="Path to the DSL Python file")
-    parser.add_argument("-o", "--output", default="../config.json", help="Output JSON file path (default: ../config.json)")
     args = parser.parse_args()
 
     with open(args.input_file, "r") as f:
@@ -179,7 +178,8 @@ if __name__ == "__main__":
     dsl_parser = DSLParser()
     dsl_parser.visit(tree)
 
-    with open(args.output, "w") as f:
+    with open("config.json", "w") as f:
         f.write(dsl_parser.get_json())
+    print(dsl_parser.get_json())
 
 

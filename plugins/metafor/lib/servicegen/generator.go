@@ -1,6 +1,7 @@
 package servicegen
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,20 +40,21 @@ type DownstreamCall struct {
 	APIName   string
 }
 
-func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string) (map[string]Dependency, error) {
+func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string) (map[string]map[string]Dependency, error) {
 	tmpl := template.Must(template.New("service").Parse(ServiceSpecTemplate))
 	serverMap := map[string]config.Server{}
-	depMap := map[string]Dependency{}
-
+	serverDepMap := map[string]map[string]Dependency{}
 	for _, s := range cfg.Servers {
 		serverMap[s.Name] = s
 	}
 
 	for _, server := range cfg.Servers {
+		depMap := map[string]Dependency{}
+
 		serviceName := fmt.Sprintf("svc%s", server.Name)
 		serviceDir := filepath.Join(outDir, serviceName)
 		if err := os.MkdirAll(serviceDir, 0755); err != nil {
-			return map[string]Dependency{}, err
+			return map[string]map[string]Dependency{}, err
 		}
 
 		methodDownstreams := map[string][]DownstreamCall{}
@@ -118,22 +120,27 @@ func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string
 			MethodDownstreams: methodDownstreams,
 			Imports:           imports,
 		}
-
+		b, err := json.MarshalIndent(server, "", "  ")
+		if err != nil {
+			fmt.Println("error:", err)
+		}
+		fmt.Print(string(b))
 		serviceFile := filepath.Join(serviceDir, serviceName+".go")
 		f, err := os.Create(serviceFile)
 		if err != nil {
-			return map[string]Dependency{}, err
+			return map[string]map[string]Dependency{}, err
 		}
 		defer f.Close()
 
 		if err := tmpl.Execute(f, serviceData); err != nil {
-			return map[string]Dependency{}, err
+			return map[string]map[string]Dependency{}, err
 		}
 
 		fmt.Println("Generated:", serviceFile)
+		serverDepMap[serviceName] = depMap
 	}
 
-	return depMap, nil
+	return serverDepMap, nil
 }
 
 type ModFileData struct {

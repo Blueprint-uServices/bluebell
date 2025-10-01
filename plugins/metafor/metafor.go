@@ -39,20 +39,25 @@ func RunWiringGeneration(configPath, rootModuleName, workflowModulePath, outputD
 	return nil
 }
 
-func CreateWorkflow(workflowModulePath, modDir, outDir string, config config.SystemConfig) (map[string]servicegen.Dependency, error) {
+func CreateWorkflow(workflowModulePath, modDir, outDir string, config config.SystemConfig) (map[string][]string, error) {
 	if err := os.MkdirAll(filepath.Join(outDir, modDir), 0755); err != nil {
-		return map[string]servicegen.Dependency{}, fmt.Errorf("failed to create output directory: %w", err)
+		return map[string][]string{}, fmt.Errorf("failed to create output directory: %w", err)
 	}
 
 	depMap, err := servicegen.GenerateServices(config, workflowModulePath, filepath.Join(outDir, modDir))
 	if err != nil {
-		return map[string]servicegen.Dependency{}, fmt.Errorf("failed to generate services: %w", err)
+		return map[string][]string{}, fmt.Errorf("failed to generate services: %w", err)
 	}
 
 	if err := servicegen.GenerateGoMod(workflowModulePath, filepath.Join(filepath.Join(outDir, modDir), "go.mod")); err != nil {
-		return map[string]servicegen.Dependency{}, fmt.Errorf("failed to write go.mod: %w", err)
+		return map[string][]string{}, fmt.Errorf("failed to write go.mod: %w", err)
 	}
+	serviceDependeices := make(map[string][]string)
+	for key, value := range depMap {
+		for
+		serviceDependeices[key]:=
 
+	}
 	return depMap, nil
 }
 

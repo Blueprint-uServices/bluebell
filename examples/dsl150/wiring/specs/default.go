@@ -46,8 +46,9 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	// // Create workflow from the parsed spec
-	list_of_services, err := metafor.CreateWorkflow("../", "workflow", "../", service_specs) // AUgment with package name, module name
+	list_of_services, err := metafor.CreateWorkflow("github.com/blueprint-uservices/bluebell/examples/dsl150/workflow", "workflow", "../", service_specs) // AUgment with package name, module name
 	fmt.Println(list_of_services)
+
 	// services := []string{}
 
 	// for _, service := range list_of_services {
