@@ -17,17 +17,16 @@ require (
 	go.opentelemetry.io/otel/sdk v1.26.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.26.0 // indirect
 	go.opentelemetry.io/otel/trace v1.26.0 // indirect
-	golang.org/x/sync v0.16.0 // indirect
-	golang.org/x/sys v0.33.0 // indirect
-	golang.org/x/tools v0.34.0 // indirect
+	golang.org/x/sync v0.17.0 // indirect
+	golang.org/x/sys v0.36.0 // indirect
+	golang.org/x/tools v0.37.0 // indirect
 )
 
 require (
 	github.com/blueprint-uservices/bluebell/plugins/metafor v0.0.0-00010101000000-000000000000
-	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0-00010101000000-000000000000
 	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20250815220819-bcd4a51069cb
-	golang.org/x/exp v0.0.0-20240416160154-fe59bbe5cc7f // indirect
-	golang.org/x/mod v0.25.0 // indirect
+	golang.org/x/exp v0.0.0-20250911091902-df9299821621 // indirect
+	golang.org/x/mod v0.28.0 // indirect
 	golang.org/x/text v0.27.0 // indirect
 )
 

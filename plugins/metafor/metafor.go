@@ -1,13 +1,18 @@
 package metafor
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/metaforparser"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/servicegen"
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/pointer"
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 )
 
 func ParseMetaforSpec(filePath string) (config.SystemConfig, error) {
@@ -39,26 +44,78 @@ func RunWiringGeneration(configPath, rootModuleName, workflowModulePath, outputD
 	return nil
 }
 
-func CreateWorkflow(workflowModulePath, modDir, outDir string, config config.SystemConfig) (map[string][]string, error) {
-	if err := os.MkdirAll(filepath.Join(outDir, modDir), 0755); err != nil {
-		return map[string][]string{}, fmt.Errorf("failed to create output directory: %w", err)
+func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
+	handlerName := serviceName + ".handler"
+
+	spec.Define(handlerName, &dynamicWorkflowHandler{}, func(ns wiring.Namespace) (ir.IRNode, error) {
+		// Create the IR node for the handler
+		handler := &dynamicWorkflowHandler{}
+		handler.Spec = &dynSpec
+		if err := handler.Init(pkgName, serviceName, serviceType, output_dir); err != nil {
+			return nil, err
+		}
+
+		// Derive constructorArgs from spec dependencies
+
+		handler.Args = make([]ir.IRNode, len(dynSpec.Dependencies))
+		i := 0
+		ordered_deps := dynSpec.Dependencies
+		for _, arg := range ordered_deps {
+			if err := ns.Get(arg.FieldName, &handler.Args[i]); err != nil {
+				return nil, err
+			}
+			i++
+		}
+
+		return handler, nil
+	})
+
+	ptr := pointer.CreatePointer[*dynamicWorkflowNode](spec, serviceName, handlerName)
+
+	// Add a "service.client" node for convenience
+	clientName := serviceName + ".client"
+	clientNext := ptr.AddSrcModifier(spec, clientName)
+	spec.Define(clientName, &dynamicWorkflowClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
+		client := &dynamicWorkflowClient{}
+		client.Spec = &dynSpec
+		if err := client.Init(pkgName, clientName, serviceType, output_dir); err != nil {
+			return nil, err
+		}
+		return client, ns.Get(clientNext, &client.Wrapped)
+	})
+	return serviceName
+}
+
+func CreateWorkflow(spec wiring.WiringSpec, packagePath, moduleName, outDir string, config config.SystemConfig) ([]string, error) {
+
+	if err := os.MkdirAll(filepath.Join(outDir, moduleName), 0755); err != nil {
+		return []string{}, fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	depMap, err := servicegen.GenerateServices(config, workflowModulePath, filepath.Join(outDir, modDir))
+	all_services, err := servicegen.GenerateServices(config, packagePath+"/"+moduleName, filepath.Join(outDir, moduleName))
 	if err != nil {
-		return map[string][]string{}, fmt.Errorf("failed to generate services: %w", err)
+		return []string{}, fmt.Errorf("failed to generate services: %w", err)
 	}
 
-	if err := servicegen.GenerateGoMod(workflowModulePath, filepath.Join(filepath.Join(outDir, modDir), "go.mod")); err != nil {
-		return map[string][]string{}, fmt.Errorf("failed to write go.mod: %w", err)
+	if err := servicegen.GenerateGoMod(packagePath+"/"+moduleName, filepath.Join(filepath.Join(outDir, moduleName), "go.mod")); err != nil {
+		return []string{}, fmt.Errorf("failed to write go.mod: %w", err)
 	}
-	serviceDependeices := make(map[string][]string)
-	for key, value := range depMap {
-		for
-		serviceDependeices[key]:=
+
+	service_names := make([]string, 0)
+
+	b, _ := json.MarshalIndent(all_services, "", "  ")
+	fmt.Println(string(b))
+	for _, service_spec := range all_services {
+		serviceType := service_spec.PackageName
+		var args []string
+		for _, dependency := range service_spec.Dependencies {
+			args = append(args, strings.Split(dependency.InterfaceName, ".")[1]) //TODO: Fix naming conventions, and add checks to reject service generation if service name contains fullstops.
+		}
+		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, outDir, args...)
+		service_names = append(service_names, updated_name)
 
 	}
-	return depMap, nil
+	return service_names, nil
 }
 
 // func InstrumentMetaforSpec(outputPath string, configPath string) error {

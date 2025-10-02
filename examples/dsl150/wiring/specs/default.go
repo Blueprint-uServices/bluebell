@@ -45,8 +45,8 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 		panic(err)
 	}
 
-	// // Create workflow from the parsed spec
-	list_of_services, err := metafor.CreateWorkflow("github.com/blueprint-uservices/bluebell/examples/dsl150/workflow", "workflow", "../", service_specs) // AUgment with package name, module name
+	// Create workflow from the parsed spec
+	list_of_services, err := metafor.CreateWorkflow(spec, "github.com/blueprint-uservices/bluebell/examples/dsl150/workflow", "workflow", "../", service_specs) // AUgment with package name, module name
 	fmt.Println(list_of_services)
 
 	// services := []string{}
