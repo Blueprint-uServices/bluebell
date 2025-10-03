@@ -61,7 +61,7 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pk
 		i := 0
 		ordered_deps := dynSpec.Dependencies
 		for _, arg := range ordered_deps {
-			if err := ns.Get(arg.FieldName, &handler.Args[i]); err != nil {
+			if err := ns.Get(strings.Split(arg.InterfaceName, ".")[0], &handler.Args[i]); err != nil {
 				return nil, err
 			}
 			i++
@@ -106,7 +106,7 @@ func CreateWorkflow(spec wiring.WiringSpec, packagePath, moduleName, outDir stri
 	b, _ := json.MarshalIndent(all_services, "", "  ")
 	fmt.Println(string(b))
 	for _, service_spec := range all_services {
-		serviceType := service_spec.PackageName
+		serviceType := service_spec.InterfaceName
 		var args []string
 		for _, dependency := range service_spec.Dependencies {
 			args = append(args, strings.Split(dependency.InterfaceName, ".")[1]) //TODO: Fix naming conventions, and add checks to reject service generation if service name contains fullstops.
