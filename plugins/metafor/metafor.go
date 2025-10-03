@@ -111,7 +111,7 @@ func CreateWorkflow(spec wiring.WiringSpec, packagePath, moduleName, outDir stri
 		for _, dependency := range service_spec.Dependencies {
 			args = append(args, strings.Split(dependency.InterfaceName, ".")[1]) //TODO: Fix naming conventions, and add checks to reject service generation if service name contains fullstops.
 		}
-		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, outDir, args...)
+		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, filepath.Join(outDir, moduleName), args...)
 		service_names = append(service_names, updated_name)
 
 	}

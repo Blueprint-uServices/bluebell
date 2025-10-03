@@ -1,10 +1,7 @@
 package metafor
 
 import (
-	"errors"
 	"fmt"
-	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/servicegen"
@@ -85,21 +82,21 @@ func (node *dynamicWorkflowNode) AddInterfaces(builder golang.ModuleBuilder) err
 }
 
 func (node *dynamicWorkflowNode) AddToWorkspace(builder golang.WorkspaceBuilder) error {
-	// TODO: Add palette runtime to the workspace
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		return errors.New("unable to get the current filename")
-	}
-	dirname := filepath.Dir(filename)
-	runtime_path := filepath.Join(dirname, "..", "..", "runtime")
-	runtime_path = filepath.Clean(runtime_path)
-	_, err := builder.AddLocalModule("runtime", runtime_path)
-	if err != nil {
-		return err
-	}
+	// // TODO: Add palette runtime to the workspace
+	// _, filename, _, ok := runtime.Caller(0)
+	// if !ok {
+	// 	return errors.New("unable to get the current filename")
+	// }
+	// dirname := filepath.Dir(filename)
+	// runtime_path := filepath.Join(dirname, "..", "..", "runtime")
+	// runtime_path = filepath.Clean(runtime_path)
+	// _, err := builder.AddLocalModule("runtime", runtime_path)
+	// if err != nil {
+	// 	return err
+	// }
 
 	// Add interface module to workspace
-	_, err = builder.AddLocalModule(node.PkgName, node.PkgPath)
+	_, err := builder.AddLocalModule(node.PkgName, node.PkgPath)
 	return err
 }
 
