@@ -5,7 +5,7 @@
             "qsize": 100,
             "threadpool": 1,
             "apis": {
-                "insert": {
+                "Insert": {
                     "processing_rate": 10,
                     "downstream_services": [
                         {
@@ -18,15 +18,15 @@
                         }
                     ]
                 },
-                "get": {
+                "Get": {
                     "processing_rate": 10,
                     "downstream_services": []
                 },
-                "put": {
+                "Put": {
                     "processing_rate": 20,
                     "downstream_services": []
                 },
-                "list": {
+                "List": {
                     "processing_rate": 2,
                     "downstream_services": []
                 }
@@ -37,19 +37,19 @@
             "qsize": 20,
             "threadpool": 1,
             "apis": {
-                "insert": {
+                "Insert": {
                     "processing_rate": 10,
                     "downstream_services": []
                 },
-                "get": {
+                "Get": {
                     "processing_rate": 10,
                     "downstream_services": []
                 },
-                "put": {
+                "Put": {
                     "processing_rate": 20,
                     "downstream_services": []
                 },
-                "list": {
+                "List": {
                     "processing_rate": 2,
                     "downstream_services": []
                 }

@@ -1,6 +1,7 @@
 package servicegen
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,18 +29,36 @@ type MethodData struct {
 	SleepDuration float32
 }
 
+// Defines how a dependency is declared as an argument to constructor
 type Dependency struct {
-	FieldName     string
 	InterfaceName string
-	ImportPath    string
+	InstanceName  string
 }
 
+// Gives syntax for calling API in methods
 type DownstreamCall struct {
-	FieldName string
-	APIName   string
+	InstanceName string
+	APIName      string
 }
 
-func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string) ([]ServiceData, error) {
+func ValidateConfig(cfg config.SystemConfig) error {
+
+	for _, server := range cfg.Servers {
+
+		if !utils.IsValidModulePath(server.Name) {
+			return fmt.Errorf("%s is not a valid server name, valid characters for a server name: ASCII letters, digits, '-', '.', '_', '~'", server.Name)
+		}
+
+		for apiName, _ := range server.APIs {
+			if !utils.IsValidExportableFuncName(apiName) {
+				return fmt.Errorf("%s is not a valid Endpoint name, valid characters for a server name: ASCII letters, digits, '-', '.', '_', '~', and the first letter must be uppercase", apiName)
+			}
+		}
+	}
+
+	return nil
+}
+func GenerateServices(cfg config.SystemConfig, moduleName, outDir string) ([]ServiceData, error) {
 	tmpl := template.Must(template.New("service").Parse(ServiceSpecTemplate))
 	serverMap := map[string]config.Server{}
 	services := []ServiceData{}
@@ -50,8 +69,8 @@ func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string
 	for _, server := range cfg.Servers {
 		depMap := map[string]Dependency{}
 
-		serviceName := fmt.Sprintf("svc%s", server.Name)
-		serviceDir := filepath.Join(outDir, serviceName)
+		serviceName := server.Name
+		serviceDir := outDir
 		if err := os.MkdirAll(serviceDir, 0755); err != nil {
 			return []ServiceData{}, err
 		}
@@ -64,26 +83,23 @@ func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string
 			var downstreamCalls []DownstreamCall
 
 			for _, ds := range apiCfg.DownstreamServices {
-				targetService := fmt.Sprintf("svc%s", ds.Target)
+				targetService := ds.Target
 				if targetService == "" {
 					continue
 				}
 
-				importPath := fmt.Sprintf("%s/%s", workflowModulePath, targetService)
-				suffix := strings.TrimPrefix(targetService, "svc")
-				fieldName := targetService + utils.ToTitle(suffix)
+				instanceName := strings.ToLower(targetService)
 
 				if _, ok := depMap[targetService]; !ok && targetService != serviceName {
 					depMap[targetService] = Dependency{
-						FieldName:     fieldName,
-						InterfaceName: fmt.Sprintf("%s.Service%s", targetService, utils.ToTitle(targetService)),
-						ImportPath:    importPath,
+						InterfaceName: fmt.Sprintf("Iface%s", utils.ToTitle(targetService)),
+						InstanceName:  instanceName,
 					}
 				}
 
 				downstreamCalls = append(downstreamCalls, DownstreamCall{
-					FieldName: fieldName,
-					APIName:   utils.ToTitle(ds.API),
+					InstanceName: instanceName,
+					APIName:      methodName,
 				})
 			}
 
@@ -98,28 +114,22 @@ func GenerateServices(cfg config.SystemConfig, workflowModulePath, outDir string
 		}
 
 		deps := make([]Dependency, 0, len(depMap))
-		importSet := map[string]struct{}{}
 		for _, d := range depMap {
 			deps = append(deps, d)
-			importSet[d.ImportPath] = struct{}{}
-		}
-		var imports []string
-		for imp := range importSet {
-			imports = append(imports, imp)
 		}
 
 		serviceData := ServiceData{
-			PackageName:       serviceName,
+			PackageName:       moduleName,
 			ServiceName:       serviceName,
-			InterfaceName:     fmt.Sprintf("Service%s", utils.ToTitle(serviceName)),
-			ImplName:          fmt.Sprintf("Service%sImpl", utils.ToTitle(serviceName)),
-			Constructor:       fmt.Sprintf("NewService%s", utils.ToTitle(serviceName)),
+			InterfaceName:     fmt.Sprintf("Iface%s", utils.ToTitle(serviceName)),
+			ImplName:          fmt.Sprintf("Impl%s", utils.ToTitle(serviceName)),
+			Constructor:       fmt.Sprintf("New%s", utils.ToTitle(serviceName)),
 			Methods:           methods,
 			Dependencies:      deps,
 			MethodDownstreams: methodDownstreams,
-			Imports:           imports,
 		}
-
+		b, _ := json.MarshalIndent(serviceData, "", "  ")
+		fmt.Println(string(b))
 		serviceFile := filepath.Join(serviceDir, serviceName+".go")
 		f, err := os.Create(serviceFile)
 		if err != nil {

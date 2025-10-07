@@ -16,9 +16,7 @@ import (
 	"context"
 	"fmt"
 	"time"
-{{- range .Imports}}
-	"{{.}}"
-{{- end}}
+
 )
 
 type {{.InterfaceName}} interface {
@@ -29,14 +27,14 @@ type {{.InterfaceName}} interface {
 
 type {{.ImplName}} struct {
 {{- range .Dependencies}}
-	{{.FieldName}} {{.InterfaceName}}
+	{{.InstanceName}} {{.InterfaceName}}
 {{- end}}
 }
 
-func {{.Constructor}}(ctx context.Context{{range .Dependencies}}, {{.FieldName}} {{.InterfaceName}}{{end}}) (*{{.ImplName}}, error) {
+func {{.Constructor}}(ctx context.Context{{range .Dependencies}}, {{.InstanceName}} {{.InterfaceName}}{{end}}) (*{{.ImplName}}, error) {
 	return &{{.ImplName}}{
 		{{- range .Dependencies}}
-		{{.FieldName}}: {{.FieldName}},
+		{{.InstanceName}}: {{.InstanceName}},
 		{{- end}}
 	}, nil
 }
@@ -47,7 +45,7 @@ func (s *{{$.ImplName}}) {{.Name}}(ctx context.Context) error {
 	time.Sleep({{.SleepDuration}} * time.Millisecond)
 	{{- with index $.MethodDownstreams .Name}}
 	{{- range .}}
-	if err := s.{{.FieldName}}.{{.APIName}}(ctx); err != nil {
+	if err := s.{{.InstanceName}}.{{.APIName}}(ctx); err != nil {
 		return err
 	}
 	{{- end}}

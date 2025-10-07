@@ -3,12 +3,14 @@ package specs
 import (
 	"errors"
 	"flag"
-	"fmt"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor"
 	// "github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/blueprint/plugins/goproc"
+	"github.com/blueprint-uservices/blueprint/plugins/http"
+	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
 	// "github.com/blueprint-uservices/blueprint/plugins/goproc"
 	// "github.com/blueprint-uservices/blueprint/plugins/http"
 	// "github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
@@ -28,16 +30,16 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	// For starters, use global retry value. Switch to API-Based in the future
-	// apply_defaults := func(spec wiring.WiringSpec, serviceName string, workerpool_size int, queue_size int, retries int) string {
-	// 	// TODO: initialize the workerpool
-	// 	// TODO: initialize the queue_size
+	apply_defaults := func(spec wiring.WiringSpec, serviceName string, workerpool_size int, queue_size int, retries int) string {
+		// TODO: initialize the workerpool
+		// TODO: initialize the queue_size
 
-	// 	workerpool.Instrument(serviceName, workerpool_size, queue_size)
-	// 	// TODO: initialize the retries
-	// 	http.Deploy(spec, serviceName)
-	// 	goproc.Deploy(spec, serviceName)
-	// 	return linuxcontainer.Deploy(spec, serviceName)
-	// }
+		// workerpool.Instrument(serviceName, workerpool_size, queue_size)
+		// TODO: initialize the retries
+		http.Deploy(spec, serviceName)
+		goproc.Deploy(spec, serviceName)
+		return linuxcontainer.Deploy(spec, serviceName)
+	}
 
 	// Parse the generated json
 	service_specs, err := metafor.ParseMetaforSpec(*dsl_file)
@@ -46,15 +48,17 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	// Create workflow from the parsed spec
-	list_of_services, err := metafor.CreateWorkflow(spec, "github.com/blueprint-uservices/bluebell/examples/dsl150", "workflow", "../", service_specs) // AUgment with package name, module name
-	fmt.Println(list_of_services)
+	list_of_services, err := metafor.CreateWorkflow(spec, "workflow", "../workflow", service_specs) // AUgment with package name, module name
+	if err != nil {
+		panic(err)
+	}
 
-	// services := []string{}
+	services := []string{}
 
-	// for _, service := range list_of_services {
-	// 	sname := apply_defaults(spec, service.Name, service.Threadpool, service.Qsize, service.Retries)
-	// 	services = append(services, sname)
-	// }
+	for _, service := range list_of_services {
+		sname := apply_defaults(spec, service, 1, 1, 1)
+		services = append(services, sname)
+	}
 
-	return []string{}, nil
+	return services, nil
 }

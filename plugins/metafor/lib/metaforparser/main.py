@@ -2,11 +2,16 @@ import ast
 import json
 import argparse
 
+
 class DSLParser(ast.NodeVisitor):
     def __init__(self):
         self.api_definitions = {}
         self.servers = {}
         self.sources = []
+    def _capitalize_first(self, name: str) -> str:
+        if not name:
+            return name
+        return name[0].upper() + name[1:]
 
     def visit_Assign(self, node):
         # Look for assignments like `api = {...}` or `server = Server(...)`
@@ -98,8 +103,12 @@ class DSLParser(ast.NodeVisitor):
 
         for key, val in zip(dict_node.keys, dict_node.values):
             if isinstance(val, ast.Call) and self._get_func_name(val.func) == "Work":
-                api_name = key.value
-                processing_rate = val.args[0].value
+                api_name = self._parse_value(key)
+
+                # Ensure first letter is uppercase
+                api_name = self._capitalize_first(api_name)
+
+                processing_rate = self._parse_value(val.args[0])
                 downstream_calls = []
 
                 if len(val.args) > 1 and isinstance(val.args[1], ast.List):

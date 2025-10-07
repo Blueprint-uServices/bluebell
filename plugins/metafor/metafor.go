@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/metaforparser"
@@ -61,7 +60,7 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pk
 		i := 0
 		ordered_deps := dynSpec.Dependencies
 		for _, arg := range ordered_deps {
-			if err := ns.Get(strings.Split(arg.InterfaceName, ".")[0], &handler.Args[i]); err != nil {
+			if err := ns.Get(arg.InstanceName+".client", &handler.Args[i]); err != nil {
 				return nil, err
 			}
 			i++
@@ -86,18 +85,21 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pk
 	return serviceName
 }
 
-func CreateWorkflow(spec wiring.WiringSpec, packagePath, moduleName, outDir string, config config.SystemConfig) ([]string, error) {
+func CreateWorkflow(spec wiring.WiringSpec, moduleName, outDir string, config config.SystemConfig) ([]string, error) {
 
-	if err := os.MkdirAll(filepath.Join(outDir, moduleName), 0755); err != nil {
+	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return []string{}, fmt.Errorf("failed to create output directory: %w", err)
 	}
+	if err := servicegen.ValidateConfig(config); err != nil {
+		return []string{}, fmt.Errorf("configuration validation failed: %w", err)
+	}
 
-	all_services, err := servicegen.GenerateServices(config, packagePath+"/"+moduleName, filepath.Join(outDir, moduleName))
+	all_services, err := servicegen.GenerateServices(config, moduleName, outDir)
 	if err != nil {
 		return []string{}, fmt.Errorf("failed to generate services: %w", err)
 	}
 
-	if err := servicegen.GenerateGoMod(packagePath+"/"+moduleName, filepath.Join(filepath.Join(outDir, moduleName), "go.mod")); err != nil {
+	if err := servicegen.GenerateGoMod(moduleName, filepath.Join(outDir, "go.mod")); err != nil {
 		return []string{}, fmt.Errorf("failed to write go.mod: %w", err)
 	}
 
@@ -109,9 +111,9 @@ func CreateWorkflow(spec wiring.WiringSpec, packagePath, moduleName, outDir stri
 		serviceType := service_spec.InterfaceName
 		var args []string
 		for _, dependency := range service_spec.Dependencies {
-			args = append(args, strings.Split(dependency.InterfaceName, ".")[1]) //TODO: Fix naming conventions, and add checks to reject service generation if service name contains fullstops.
+			args = append(args, dependency.InterfaceName)
 		}
-		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, filepath.Join(outDir, moduleName), args...)
+		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, outDir, args...)
 		service_names = append(service_names, updated_name)
 
 	}
