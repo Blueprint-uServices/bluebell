@@ -1,0 +1,15 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "clean build dir",
+        "type": "shell",
+        "command": "rm -rf ${workspaceFolder}/examples/dsl150/wiring/build",
+        "problemMatcher": [],
+        "presentation": {
+        "reveal": "never",
+      },
+      }
+    ]
+  }
+  
