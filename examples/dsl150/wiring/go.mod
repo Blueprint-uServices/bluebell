@@ -28,6 +28,7 @@ require (
 
 require (
 	github.com/blueprint-uservices/bluebell/plugins/metafor v0.0.0-00010101000000-000000000000
+	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0-00010101000000-000000000000
 	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20250815220819-bcd4a51069cb
 	golang.org/x/exp v0.0.0-20251002181428-27f1f14c8bb9 // indirect
 	golang.org/x/mod v0.28.0 // indirect

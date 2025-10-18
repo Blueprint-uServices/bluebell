@@ -5,7 +5,7 @@ import (
 	"flag"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor"
-	// "github.com/blueprint-uservices/bluebell/plugins/workerpool"
+	"github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 	"github.com/blueprint-uservices/blueprint/plugins/goproc"
@@ -30,11 +30,11 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	// For starters, use global retry value. Switch to API-Based in the future
-	apply_defaults := func(spec wiring.WiringSpec, serviceName string, workerpool_size int, queue_size int, retries int) string {
+	apply_defaults := func(spec wiring.WiringSpec, serviceName string, workerpool_size uint, queue_size uint, retries int) string {
 		// TODO: initialize the workerpool
 		// TODO: initialize the queue_size
 
-		// workerpool.Instrument(serviceName, workerpool_size, queue_size)
+		workerpool.Instrument(spec, serviceName, workerpool_size, queue_size)
 		// TODO: initialize the retries
 		http.Deploy(spec, serviceName)
 		goproc.Deploy(spec, serviceName)

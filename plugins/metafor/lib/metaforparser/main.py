@@ -132,10 +132,10 @@ class DSLParser(ast.NodeVisitor):
         call = node.value
         args = call.args
         server_name = args[0].value
+        api_var = self._get_kwarg(call, "api") or self._get_arg_by_index(args, 1),
 
-        api_var = args[1].id if isinstance(args[1], ast.Name) else None
         apis = {}
-
+        
         if api_var:
             for api_name, api_info in self.all_api_defs.items():
                 filtered_calls = [
@@ -166,6 +166,10 @@ class DSLParser(ast.NodeVisitor):
     def _get_kwarg(self, call_node, kwarg_name):
         for kw in call_node.keywords:
             if kw.arg == kwarg_name:
+                if isinstance(kw.value,ast.Dict):
+                    # Handling `api = { "insert": Work(...) }`
+                    self._parse_api_dict(kw.value)
+                    return True
                 return kw.value.value
         return None
 
