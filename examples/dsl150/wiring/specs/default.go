@@ -29,10 +29,16 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 		return []string{}, errors.New("DSL file was not provided")
 	}
 
-	// For starters, using global retry values extracted from service data. Switch to API-Based in the future when blueprint has more fine grained support.
-	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int, timeout int) string {
+	// For starters, using global retry values extracted from service data. 
+	// Switch to API-Based in the future when blueprint has more fine grained support.
+	apply_defaults := func(spec wiring.WiringSpec,
+		service_name string,
+		threadpool_size uint,
+		queue_size uint,
+		retry int,
+		timeout int) string {
 		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
-		retries.AddRetriesWithTimeouts(spec,service_name,int64(retry),fmt.Sprintf("%ds",timeout))
+		retries.AddRetriesWithTimeouts(spec, service_name, int64(retry), fmt.Sprintf("%ds", timeout))
 		http.Deploy(spec, service_name)
 		goproc.Deploy(spec, service_name)
 		return linuxcontainer.Deploy(spec, service_name)
@@ -61,7 +67,11 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	for _, service := range services {
-		apply_defaults(spec, service.ServiceName, service.ThreadPool, service.QueueSize, service.Retry, service.Timeout)
+		apply_defaults(spec, service.ServiceName,
+			service.ThreadPool,
+			service.QueueSize,
+			service.Retry,
+			service.Timeout)
 	}
 
 	return service_names, nil
