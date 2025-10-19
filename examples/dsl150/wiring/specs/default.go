@@ -3,17 +3,17 @@ package specs
 import (
 	"errors"
 	"flag"
+	"fmt"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor"
+	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/servicegen"
 	"github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 	"github.com/blueprint-uservices/blueprint/plugins/goproc"
 	"github.com/blueprint-uservices/blueprint/plugins/http"
 	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
-	// "github.com/blueprint-uservices/blueprint/plugins/goproc"
-	// "github.com/blueprint-uservices/blueprint/plugins/http"
-	// "github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
+	"github.com/blueprint-uservices/blueprint/plugins/retries"
 )
 
 var dsl_file = flag.String("dsl_file", "", "Path to the dsl file for the metafor spec")
@@ -29,16 +29,13 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 		return []string{}, errors.New("DSL file was not provided")
 	}
 
-	// For starters, use global retry value. Switch to API-Based in the future
-	apply_defaults := func(spec wiring.WiringSpec, serviceName string, workerpool_size uint, queue_size uint, retries int) string {
-		// TODO: initialize the workerpool
-		// TODO: initialize the queue_size
-
-		workerpool.Instrument(spec, serviceName, workerpool_size, queue_size)
-		// TODO: initialize the retries
-		http.Deploy(spec, serviceName)
-		goproc.Deploy(spec, serviceName)
-		return linuxcontainer.Deploy(spec, serviceName)
+	// For starters, using global retry values extracted from service data. Switch to API-Based in the future when blueprint has more fine grained support.
+	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int, timeout int) string {
+		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
+		retries.AddRetriesWithTimeouts(spec,service_name,int64(retry),fmt.Sprintf("%ds",timeout))
+		http.Deploy(spec, service_name)
+		goproc.Deploy(spec, service_name)
+		return linuxcontainer.Deploy(spec, service_name)
 	}
 
 	// Parse the generated json
@@ -48,17 +45,24 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	// Create workflow from the parsed spec
-	list_of_services, err := metafor.CreateWorkflow(spec, "workflow", "../workflow", service_specs) // AUgment with package name, module name
+	moduleName := "workflow"
+	if err := servicegen.ValidateConfig(service_specs); err != nil {
+		panic(err)
+	}
+
+	services, err := servicegen.GenerateServiceData(service_specs, moduleName)
 	if err != nil {
 		panic(err)
 	}
 
-	services := []string{}
-
-	for _, service := range list_of_services {
-		sname := apply_defaults(spec, service, 1, 1, 1)
-		services = append(services, sname)
+	service_names, err := metafor.CreateWorkflow(spec, moduleName, "../workflow", services)
+	if err != nil {
+		panic(err)
 	}
 
-	return services, nil
+	for _, service := range services {
+		apply_defaults(spec, service.ServiceName, service.ThreadPool, service.QueueSize, service.Retry, service.Timeout)
+	}
+
+	return service_names, nil
 }

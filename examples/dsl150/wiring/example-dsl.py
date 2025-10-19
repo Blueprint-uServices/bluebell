@@ -3,6 +3,8 @@ from metafor.analysis.visualize import Visualizer
 
 
 # Configure server parameters: queue size, orbit size, threads
+#NOTE: the first letter of an API name will be capitalized by the parser to express it as an exportable function 
+#in golang. Currently, there is no support for disabling this behaviour.
 server = Server(
     "52",
     api={

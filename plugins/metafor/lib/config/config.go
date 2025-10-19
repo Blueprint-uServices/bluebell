@@ -41,3 +41,18 @@ func LoadConfigFromByte(byteString []byte) (SystemConfig, error) {
 	err := json.Unmarshal(byteString, &cfg)
 	return cfg, err
 }
+func GetMaxRetryAndTimeout(cfg SystemConfig) (maxRetry, maxTimeout int) {
+	for _, server := range cfg.Servers {
+		for _, api := range server.APIs {
+			for _, ds := range api.DownstreamServices {
+				if ds.Retry > maxRetry {
+					maxRetry = ds.Retry
+				}
+				if ds.Timeout > maxTimeout {
+					maxTimeout = ds.Timeout
+				}
+			}
+		}
+	}
+	return
+}

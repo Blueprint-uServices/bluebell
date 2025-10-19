@@ -1,7 +1,6 @@
 package metafor
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,31 +15,6 @@ import (
 
 func ParseMetaforSpec(filePath string) (config.SystemConfig, error) {
 	return metaforparser.ParseIntoConfig(filePath)
-}
-func RunWiringGeneration(configPath, rootModuleName, workflowModulePath, outputDir string, config config.SystemConfig) error {
-	// if err := wiringgen.GenerateWiringSpec(config, workflowModulePath, outputDir+"/wiring"); err != nil {
-	// 	return fmt.Errorf("failed to generate wiring spec: %w", err)
-	// }
-	// fmt.Println("Wiring spec generated at", filepath.Join(outputDir, "wiring", "specs", "docker.go"))
-
-	// // Also generate wiring/main.go
-	// err := wiringgen.GenerateBlueprintMainFile(
-	// 	outputDir+"/wiring",            // directory to write main.go
-	// 	rootModuleName,                 // app name
-	// 	workflowModulePath,             // workflow spec module path
-	// 	rootModuleName+"/wiring/specs", // wiring spec import path
-	// 	"Docker",                       // spec variable name
-	// )
-	// if err != nil {
-	// 	return fmt.Errorf("failed to generate main.go: %w", err)
-	// }
-	// fmt.Println("main.go generated at", filepath.Join(outputDir, "main.go"))
-	// if err := wiringgen.GenerateGoMod(rootModuleName+"/wiring", workflowModulePath, filepath.Join(outputDir, "wiring", "go.mod")); err != nil {
-	// 	return fmt.Errorf("failed to generate go.mod: %w", err)
-	// }
-	// fmt.Println("go.mod generated at", filepath.Join(outputDir, "go.mod"))
-
-	return nil
 }
 
 func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
@@ -85,61 +59,86 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pk
 	return serviceName
 }
 
-func CreateWorkflow(spec wiring.WiringSpec, moduleName, outDir string, config config.SystemConfig) ([]string, error) {
+// func CreateWorkflow(spec wiring.WiringSpec, moduleName, outDir string, config config.SystemConfig) ([]string, error) {
 
-	if err := os.MkdirAll(outDir, 0755); err != nil {
-		return []string{}, fmt.Errorf("failed to create output directory: %w", err)
-	}
-	if err := servicegen.ValidateConfig(config); err != nil {
-		return []string{}, fmt.Errorf("configuration validation failed: %w", err)
-	}
-
-	all_services, err := servicegen.GenerateServices(config, moduleName, outDir)
-	if err != nil {
-		return []string{}, fmt.Errorf("failed to generate services: %w", err)
-	}
-
-	if err := servicegen.GenerateGoMod(moduleName, filepath.Join(outDir, "go.mod")); err != nil {
-		return []string{}, fmt.Errorf("failed to write go.mod: %w", err)
-	}
-
-	service_names := make([]string, 0)
-
-	b, _ := json.MarshalIndent(all_services, "", "  ")
-	fmt.Println(string(b))
-	for _, service_spec := range all_services {
-		serviceType := service_spec.InterfaceName
-		var args []string
-		for _, dependency := range service_spec.Dependencies {
-			args = append(args, dependency.InterfaceName)
-		}
-		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, outDir, args...)
-		service_names = append(service_names, updated_name)
-
-	}
-	return service_names, nil
-}
-
-// func InstrumentMetaforSpec(outputPath string, configPath string) error {
-
-// 	// Validate the config path
-// 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-// 		return fmt.Errorf("config file not found: %s", configPath)
+// 	if err := os.MkdirAll(outDir, 0755); err != nil {
+// 		return []string{}, fmt.Errorf("failed to create output directory: %w", err)
+// 	}
+// 	if err := servicegen.ValidateConfig(config); err != nil {
+// 		return []string{}, fmt.Errorf("configuration validation failed: %w", err)
 // 	}
 
-// 	workflowModuleName := "workflow"
-// 	outputDir := "output"
-// 	rootModuleName := "metaforsim"
-// 	fmt.Println("Starting service generation...")
-// 	if err := genservices.RunServiceGeneration(rootModuleName+"/"+workflowModuleName, configPath, workflowModuleName, outputDir); err != nil {
-// 		return fmt.Errorf("service generation failed: %w", err)
-// 	}
-// 	fmt.Println("Service generation complete.")
-
-// 	fmt.Println("Starting wiring spec generation...")
-// 	if err := genwiring.RunWiringGeneration(configPath, rootModuleName, rootModuleName+"/"+workflowModuleName, outputDir); err != nil {
-// 		return fmt.Errorf("wiring generation failed: %w", err)
+// 	services, err := servicegen.GenerateServiceData(config, moduleName)
+// 	if err != nil {
+// 		return nil, fmt.Errorf("failed to parse service data: %w", err)
 // 	}
 
-// 	return nil
+// 	if err := servicegen.GenerateServicesFromData(services, outDir); err != nil {
+// 		return nil, fmt.Errorf("failed to generate service files: %w", err)
+// 	}
+
+// 	if err := servicegen.GenerateGoMod(moduleName, filepath.Join(outDir, "go.mod")); err != nil {
+// 		return []string{}, fmt.Errorf("failed to write go.mod: %w", err)
+// 	}
+
+// 	service_names := make([]string, 0)
+
+// 	for _, service_spec := range services {
+
+// 		serviceType := service_spec.InterfaceName
+// 		var args []string
+// 		for _, dependency := range service_spec.Dependencies {
+// 			args = append(args, dependency.InterfaceName)
+// 		}
+// 		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, outDir, args...)
+// 		service_names = append(service_names, updated_name)
+
+// 	}
+// 	return service_names, nil
 // }
+func CreateWorkflow(
+	spec wiring.WiringSpec,
+	moduleName, outDir string,
+	services []servicegen.ServiceData,
+) ([]string, error) {
+
+	// Ensure output directory exists
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create output directory: %w", err)
+	}
+
+
+	// Generate code for provided services
+	if err := servicegen.GenerateServicesFromData(services, outDir); err != nil {
+		return nil, fmt.Errorf("failed to generate service files: %w", err)
+	}
+
+	// Generate go.mod
+	if err := servicegen.GenerateGoMod(moduleName, filepath.Join(outDir, "go.mod")); err != nil {
+		return nil, fmt.Errorf("failed to write go.mod: %w", err)
+	}
+
+	// Build wiring spec for each service
+	serviceNames := make([]string, 0, len(services))
+	for _, serviceSpec := range services {
+		serviceType := serviceSpec.InterfaceName
+		var args []string
+		for _, dep := range serviceSpec.Dependencies {
+			args = append(args, dep.InterfaceName)
+		}
+
+		updatedName := addServiceToSpec(
+			spec,
+			serviceSpec,
+			serviceSpec.PackageName,
+			serviceSpec.ServiceName,
+			serviceType,
+			outDir,
+			args...,
+		)
+
+		serviceNames = append(serviceNames, updatedName)
+	}
+
+	return serviceNames, nil
+}
