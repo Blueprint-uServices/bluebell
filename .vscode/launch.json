@@ -6,8 +6,8 @@
         "type": "go",
         "request": "launch",
         "mode": "debug",
-        "program": "${workspaceFolder}/examples/dsl150/wiring/main.go",
-        "args": ["-o", "build", "-w", "default", "--dsl_file=example-dsl.py"],
+        "program": "${workspaceFolder}/examples/bbtomf/wiring/main.go",
+        "args": ["-o", "build", "-w", "default"],
         "preLaunchTask": "clean build dir",
         "buildFlags": ["-gcflags=all=-N -l"]
       }

@@ -4,7 +4,7 @@
       {
         "label": "clean build dir",
         "type": "shell",
-        "command": "rm -rf ${workspaceFolder}/examples/dsl150/wiring/build",
+        "command": "rm -rf ${workspaceFolder}/examples/bbtomf/wiring/build",
         "problemMatcher": [],
         "presentation": {
         "reveal": "never",
