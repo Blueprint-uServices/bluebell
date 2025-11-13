@@ -31,7 +31,7 @@ type {{.ImplName}} struct {
 {{- end}}
 }
 
-func {{.Constructor}}(ctx context.Context{{range .Dependencies}}, {{.InstanceName}} {{.InterfaceName}}{{end}}) (*{{.ImplName}}, error) {
+func {{.Constructor}}(ctx context.Context{{range .Dependencies}}, {{.InstanceName}} {{.InterfaceName}}{{end}}) ({{.InterfaceName}}, error) {
 	return &{{.ImplName}}{
 		{{- range .Dependencies}}
 		{{.InstanceName}}: {{.InstanceName}},
