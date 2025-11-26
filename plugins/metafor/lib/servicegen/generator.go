@@ -44,7 +44,7 @@ type DownstreamCall struct {
 	APIName      string
 }
 
-func ValidateConfig(cfg config.SystemConfig) error {
+func ValidateConfig(cfg config.MetaforConfig) error {
 
 	for _, server := range cfg.Servers {
 
@@ -156,7 +156,7 @@ func ValidateConfig(cfg config.SystemConfig) error {
 
 //		return services, nil
 //	}
-func GenerateServiceData(cfg config.SystemConfig, moduleName string) ([]ServiceData, error) {
+func GenerateServiceData(cfg config.MetaforConfig, moduleName string) ([]ServiceData, error) {
 	serverMap := map[string]config.Server{}
 	services := []ServiceData{}
 

@@ -23,20 +23,20 @@ func getMainPyPath() (string, error) {
 }
 
 // RunPythonParser executes the Python parser command with the given file path
-func ParseIntoConfig(filePath string) (config.SystemConfig, error) {
+func ParseIntoConfig(filePath string) (config.MetaforConfig, error) {
 
 	log.Println("Parsing Into Config")
 
 	mainPy, err := getMainPyPath()
 	if err != nil {
-		return config.SystemConfig{}, err
+		return config.MetaforConfig{}, err
 	}
 	log.Println(filePath)
 	cmd := exec.Command("python3", mainPy, filePath)
 	output, err := cmd.CombinedOutput()
 
 	if err != nil {
-		return config.SystemConfig{}, fmt.Errorf("command failed: %v\nOutput: %s", err, string(output))
+		return config.MetaforConfig{}, fmt.Errorf("command failed: %v\nOutput: %s", err, string(output))
 	}
 
 	return config.LoadConfigFromByte(output)

@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-type SystemConfig struct {
+type MetaforConfig struct {
 	Servers []Server `json:"servers"`
 }
 
@@ -29,19 +29,19 @@ type DownstreamAPI struct {
 	Retry   int    `json:"retry"`
 }
 
-func LoadConfig(path string) (SystemConfig, error) {
+func LoadConfig(path string) (MetaforConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return SystemConfig{}, err
+		return MetaforConfig{}, err
 	}
 	return LoadConfigFromByte(data)
 }
-func LoadConfigFromByte(byteString []byte) (SystemConfig, error) {
-	var cfg SystemConfig
+func LoadConfigFromByte(byteString []byte) (MetaforConfig, error) {
+	var cfg MetaforConfig
 	err := json.Unmarshal(byteString, &cfg)
 	return cfg, err
 }
-func GetMaxRetryAndTimeout(cfg SystemConfig) (maxRetry, maxTimeout int) {
+func GetMaxRetryAndTimeout(cfg MetaforConfig) (maxRetry, maxTimeout int) {
 	for _, server := range cfg.Servers {
 		for _, api := range server.APIs {
 			for _, ds := range api.DownstreamServices {

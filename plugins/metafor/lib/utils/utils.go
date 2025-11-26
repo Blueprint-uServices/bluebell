@@ -17,7 +17,7 @@ var titleCaser = cases.Title(language.English)
 func ToTitle(name string) string {
 	return titleCaser.String(name)
 }
-func ExtractDependencies(cfg config.SystemConfig) map[string][]string {
+func ExtractDependencies(cfg config.MetaforConfig) map[string][]string {
 	depGraph := make(map[string][]string)
 
 	for _, server := range cfg.Servers {
@@ -41,7 +41,7 @@ func ExtractDependencies(cfg config.SystemConfig) map[string][]string {
 
 	return depGraph
 }
-func ExtractServerConfig(cfg config.SystemConfig) map[string]map[string]int {
+func ExtractServerConfig(cfg config.MetaforConfig) map[string]map[string]int {
 	RTGraph := make(map[string]map[string]int)
 
 	for _, server := range cfg.Servers {

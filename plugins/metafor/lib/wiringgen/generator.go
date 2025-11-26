@@ -37,7 +37,7 @@ type MainTemplateData struct {
 	SpecReference string
 }
 
-func GenerateWiringSpec(cfg config.SystemConfig, workflowModulePath, outputDir string) error {
+func GenerateWiringSpec(cfg config.MetaforConfig, workflowModulePath, outputDir string) error {
 	var services []DockerService
 	depGraph := utils.ExtractDependencies(cfg)
 	ServerConfig := utils.ExtractServerConfig(cfg)
