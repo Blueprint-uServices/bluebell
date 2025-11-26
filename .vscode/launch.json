@@ -7,7 +7,7 @@
         "request": "launch",
         "mode": "debug",
         "program": "${workspaceFolder}/examples/bbtomf/wiring/main.go",
-        "args": ["-o", "build", "-w", "default"],
+        "args": ["-o", "build", "-w", "metafor"],
         "preLaunchTask": "clean build dir",
         "buildFlags": ["-gcflags=all=-N -l"]
       }

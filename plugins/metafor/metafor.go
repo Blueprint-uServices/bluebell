@@ -1,9 +1,11 @@
 package metafor
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/metaforparser"
@@ -13,7 +15,9 @@ import (
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 )
 
-func ParseMetaforSpec(filePath string) (config.SystemConfig, error) {
+var metaforRep = config.MetaforConfig{}
+
+func ParseMetaforSpec(filePath string) (config.MetaforConfig, error) {
 	return metaforparser.ParseIntoConfig(filePath)
 }
 
@@ -59,43 +63,6 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pk
 	return serviceName
 }
 
-// func CreateWorkflow(spec wiring.WiringSpec, moduleName, outDir string, config config.SystemConfig) ([]string, error) {
-
-// 	if err := os.MkdirAll(outDir, 0755); err != nil {
-// 		return []string{}, fmt.Errorf("failed to create output directory: %w", err)
-// 	}
-// 	if err := servicegen.ValidateConfig(config); err != nil {
-// 		return []string{}, fmt.Errorf("configuration validation failed: %w", err)
-// 	}
-
-// 	services, err := servicegen.GenerateServiceData(config, moduleName)
-// 	if err != nil {
-// 		return nil, fmt.Errorf("failed to parse service data: %w", err)
-// 	}
-
-// 	if err := servicegen.GenerateServicesFromData(services, outDir); err != nil {
-// 		return nil, fmt.Errorf("failed to generate service files: %w", err)
-// 	}
-
-// 	if err := servicegen.GenerateGoMod(moduleName, filepath.Join(outDir, "go.mod")); err != nil {
-// 		return []string{}, fmt.Errorf("failed to write go.mod: %w", err)
-// 	}
-
-// 	service_names := make([]string, 0)
-
-// 	for _, service_spec := range services {
-
-// 		serviceType := service_spec.InterfaceName
-// 		var args []string
-// 		for _, dependency := range service_spec.Dependencies {
-// 			args = append(args, dependency.InterfaceName)
-// 		}
-// 		updated_name := addServiceToSpec(spec, service_spec, service_spec.PackageName, service_spec.ServiceName, serviceType, outDir, args...)
-// 		service_names = append(service_names, updated_name)
-
-// 	}
-// 	return service_names, nil
-// }
 func CreateWorkflow(
 	spec wiring.WiringSpec,
 	moduleName, outDir string,
@@ -106,7 +73,6 @@ func CreateWorkflow(
 	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create output directory: %w", err)
 	}
-
 
 	// Generate code for provided services
 	if err := servicegen.GenerateServicesFromData(services, outDir); err != nil {
@@ -141,4 +107,74 @@ func CreateWorkflow(
 	}
 
 	return serviceNames, nil
+}
+
+func Sanitize(obj any) any {
+	return sanitize(reflect.ValueOf(obj))
+}
+
+func sanitize(v reflect.Value) any {
+	if !v.IsValid() {
+		return nil
+	}
+
+	// functions become strings
+	if v.Kind() == reflect.Func {
+		return "<func>"
+	}
+
+	switch v.Kind() {
+
+	case reflect.Pointer, reflect.Interface:
+		return sanitize(v.Elem())
+
+	case reflect.Map:
+		out := make(map[string]any)
+		for _, key := range v.MapKeys() {
+			// assume string keys (common for config structs)
+			out[key.String()] = sanitize(v.MapIndex(key))
+		}
+		return out
+
+	case reflect.Slice, reflect.Array:
+		out := make([]any, v.Len())
+		for i := 0; i < v.Len(); i++ {
+			out[i] = sanitize(v.Index(i))
+		}
+		return out
+
+	case reflect.Struct:
+		out := make(map[string]any)
+		t := v.Type()
+		for i := 0; i < v.NumField(); i++ {
+			f := t.Field(i)
+			// skip unexported fields
+			if f.PkgPath != "" {
+				continue
+			}
+			out[f.Name] = sanitize(v.Field(i))
+		}
+		return out
+
+	default:
+		return v.Interface()
+	}
+}
+func AddToDSL(spec wiring.WiringSpec, service_name string) string {
+	metaforRep.Servers = append(metaforRep.Servers, config.Server{
+		Name:       service_name,
+		ThreadPool: 4,
+		QueueSize:  10,
+		APIs: map[string]config.API{
+			"Insert": {ProcessingRate: 1, DownstreamServices: []config.DownstreamAPI{}},
+		},
+	})
+	return service_name
+}
+func EmitDSL() (string, error) {
+	jsonBytes, err := json.MarshalIndent(metaforRep, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(jsonBytes), nil
 }

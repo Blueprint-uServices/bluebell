@@ -9,6 +9,6 @@ func main() {
 	name := "twoserver"
 	cmdbuilder.MakeAndExecute(
 		name,
-		specs.Default,
+		specs.Metafor,
 	)
 }
