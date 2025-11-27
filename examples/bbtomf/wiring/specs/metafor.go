@@ -21,7 +21,7 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int64, timeout string) string {
 		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
 		retries.AddRetriesWithTimeouts(spec, service_name, retry, timeout)
-		return metafor.AddToDSL(spec, service_name)
+		return metafor.Convert(spec, service_name)
 	}
 
 	server2 := bworkflow.Service[workflow.IfaceServer2](spec, "server2")
@@ -30,6 +30,6 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	apply_defaults(spec, server2, 8, 8, 8, "500ms")
 	services = append(services, server1)
 	services = append(services, server2)
-	print(metafor.EmitDSL())
+	// print(metafor.EmitDSL())
 	return services, nil
 }

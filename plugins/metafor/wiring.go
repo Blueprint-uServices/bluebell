@@ -1,21 +1,36 @@
+// Package metafor provides a plugin to generate and include a metafor analyzer instance in a Blueprint application.
+//
+// # Wiring Spec Usage
+//
+// To instantiate a metafor container:
+//
+//	service_name := metafor.Convert(spec, <service_name>)
+//
+// # Artifacts Generated
+//
+//  1. The package generates a metafor .
+//
+// [metafor]: github.com/blueprint-uservices/bluebell/plugins/metafor
 package metafor
 
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/metaforparser"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/servicegen"
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/blueprint"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/pointer"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/blueprint/plugins/golang"
 )
 
-var metaforRep = config.MetaforConfig{}
+var metaforRep config.MetaforConfig
 
 func ParseMetaforSpec(filePath string) (config.MetaforConfig, error) {
 	return metaforparser.ParseIntoConfig(filePath)
@@ -109,72 +124,29 @@ func CreateWorkflow(
 	return serviceNames, nil
 }
 
-func Sanitize(obj any) any {
-	return sanitize(reflect.ValueOf(obj))
-}
+func Convert(spec wiring.WiringSpec, serviceName string) string {
+	clientWrapper := serviceName + ".client.metafor"
 
-func sanitize(v reflect.Value) any {
-	if !v.IsValid() {
-		return nil
+	ptr := pointer.GetPointer(spec, serviceName)
+	if ptr == nil {
+		slog.Error("Unable to add metafor to " + serviceName + " as it is not a pointer")
 	}
 
-	// functions become strings
-	if v.Kind() == reflect.Func {
-		return "<func>"
-	}
+	clientNext := ptr.AddSrcModifier(spec, clientWrapper)
 
-	switch v.Kind() {
+	spec.Define(clientWrapper, &MetaforClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
+		var wrapped golang.Service
 
-	case reflect.Pointer, reflect.Interface:
-		return sanitize(v.Elem())
-
-	case reflect.Map:
-		out := make(map[string]any)
-		for _, key := range v.MapKeys() {
-			// assume string keys (common for config structs)
-			out[key.String()] = sanitize(v.MapIndex(key))
+		if err := ns.Get(clientNext, &wrapped); err != nil {
+			return nil, blueprint.Errorf("Metafor %s expected %s to be a golang.Service, but encountered %s", clientWrapper, clientNext, err)
 		}
-		return out
 
-	case reflect.Slice, reflect.Array:
-		out := make([]any, v.Len())
-		for i := 0; i < v.Len(); i++ {
-			out[i] = sanitize(v.Index(i))
-		}
-		return out
-
-	case reflect.Struct:
-		out := make(map[string]any)
-		t := v.Type()
-		for i := 0; i < v.NumField(); i++ {
-			f := t.Field(i)
-			// skip unexported fields
-			if f.PkgPath != "" {
-				continue
-			}
-			out[f.Name] = sanitize(v.Field(i))
-		}
-		return out
-
-	default:
-		return v.Interface()
-	}
-}
-func AddToDSL(spec wiring.WiringSpec, service_name string) string {
-	metaforRep.Servers = append(metaforRep.Servers, config.Server{
-		Name:       service_name,
-		ThreadPool: 4,
-		QueueSize:  10,
-		APIs: map[string]config.API{
-			"Insert": {ProcessingRate: 1, DownstreamServices: []config.DownstreamAPI{}},
-		},
+		return newMetaforClient(clientWrapper, wrapped, &metaforRep)
 	})
-	return service_name
+	return serviceName
 }
-func EmitDSL() (string, error) {
-	jsonBytes, err := json.MarshalIndent(metaforRep, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return string(jsonBytes), nil
+
+func PrintMetaforRep() {
+	b, _ := json.MarshalIndent(metaforRep, "", " ")
+	fmt.Println(string(b))
 }

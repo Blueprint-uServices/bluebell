@@ -3,3 +3,4 @@ examples/dsl150/workflow/
 examples/dsl150/wiring/build/
 .vscode
 examples/bbtomf/wiring/build/
+plugins/workerpool/go.mod
