@@ -124,7 +124,7 @@ func CreateWorkflow(
 	return serviceNames, nil
 }
 
-func Convert(spec wiring.WiringSpec, serviceName string) string {
+func Convert(spec wiring.WiringSpec, serviceName, traceFile string) string {
 	clientWrapper := serviceName + ".client.metafor"
 
 	ptr := pointer.GetPointer(spec, serviceName)
@@ -141,7 +141,7 @@ func Convert(spec wiring.WiringSpec, serviceName string) string {
 			return nil, blueprint.Errorf("Metafor %s expected %s to be a golang.Service, but encountered %s", clientWrapper, clientNext, err)
 		}
 
-		return newMetaforClient(clientWrapper, wrapped, &metaforRep)
+		return newMetaforClient(clientWrapper, wrapped, &metaforRep,traceFile)
 	})
 	return serviceName
 }

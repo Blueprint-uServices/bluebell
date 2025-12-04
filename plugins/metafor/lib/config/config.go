@@ -17,7 +17,8 @@ type Server struct {
 }
 
 type API struct {
-	ProcessingRate     float64         `json:"processing_rate"`
+	//The processing rate is the number of requests processed per second by an API Endpoint
+	ProcessingRate     uint64          `json:"processing_rate"`
 	DownstreamServices []DownstreamAPI `json:"downstream_services"`
 }
 

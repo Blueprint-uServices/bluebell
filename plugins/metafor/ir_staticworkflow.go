@@ -1,8 +1,9 @@
 package metafor
 
 import (
+	"encoding/json"
 	"fmt"
-	"maps"
+	"os"
 	"reflect"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
@@ -13,31 +14,65 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gocode"
 )
 
-// Blueprint IR node representing a Timeout node
+type MetaforTrace struct {
+	//First string is a mapping between a [MetaforClient.InstanceName] and its corresponding API's properties
+	//Second string is a mapping between the list of methods of a specific [MetaforClient] instance and its API description
+	Servers map[string]map[string]API `json:"servers"`
+}
+
+type API struct {
+	//The processing rate is the number of requests processed per second by an API Endpoint
+	ProcessingRate uint64 `json:"processing_rate"`
+}
+
+func ParseTrace(traceFile string) (*MetaforTrace, error) {
+	traceData := &MetaforTrace{}
+	fileBytes, err := os.ReadFile(traceFile)
+	if err != nil {
+		return nil, err
+	}
+	err = json.Unmarshal(fileBytes, traceData)
+	if err != nil {
+		return nil, err
+	}
+	return traceData, nil
+}
+
+// Blueprint IR node representing a Metafor node
 type MetaforClient struct {
 	golang.Service
 	golang.GeneratesFuncs
 	golang.Instantiable
 
-	InstanceName string
-	Wrapped      golang.Service
-
+	InstanceName  string
+	Wrapped       golang.Service
 	TimeoutValue  *ir.IRValue
 	outputPackage string
 	MetaforRep    *config.MetaforConfig
+	TraceData     *MetaforTrace
 }
 
-func newMetaforClient(name string, server ir.IRNode, metaforRep *config.MetaforConfig) (*MetaforClient, error) {
+func newMetaforClient(name string, server ir.IRNode, metaforRep *config.MetaforConfig, traceFile string) (*MetaforClient, error) {
 	serverNode, is_callable := server.(golang.Service)
 	if !is_callable {
-		return nil, blueprint.Errorf("metafor server wrapper requires %s to be a golang service but got %s", server.Name(), reflect.TypeOf(server).String())
+		return nil, blueprint.Errorf("newMetaforClient|Metafor server wrapper requires %s to be a golang service but got %s", server.Name(), reflect.TypeOf(server).String())
 	}
 
 	node := &MetaforClient{}
 	node.InstanceName = name
 	node.Wrapped = serverNode
 	node.outputPackage = "metafor"
+
 	node.MetaforRep = metaforRep
+	if traceFile != "" {
+		td, err := ParseTrace(traceFile)
+		if err != nil {
+			return nil, blueprint.Errorf("newMetaforClient|Unable to parse trace file:%s|%s", traceFile, err.Error())
+		} else {
+			node.TraceData = td
+
+		}
+	}
 	return node, nil
 }
 
@@ -77,11 +112,12 @@ func (node *MetaforClient) GenerateFuncs(builder golang.ModuleBuilder) error {
 	if err != nil {
 		return err
 	}
+
 	var methods = make(map[string]config.API)
-	for methodName := range maps.Keys(iface.Methods) {
+	for methodName := range iface.Methods {
 
 		methods[methodName] = config.API{
-			ProcessingRate:     1,
+			ProcessingRate:     node.TraceData.Servers[node.InstanceName][methodName].ProcessingRate,
 			DownstreamServices: []config.DownstreamAPI{},
 		}
 
@@ -116,6 +152,5 @@ func (node *MetaforClient) AddInstantiation(builder golang.NamespaceBuilder) err
 			},
 		},
 	}
-
 	return builder.DeclareConstructor(node.InstanceName, constructor, []ir.IRNode{node.Wrapped})
 }
