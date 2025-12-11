@@ -145,38 +145,30 @@ func (node *MetaforClient) GenerateFuncs(builder golang.ModuleBuilder) error {
 		return err
 	}
 	moduleSet := goparser.New(nil)
-	//There should be a better way of doing this. Idk what it is.
 	parsedModule, err := moduleSet.AddModule(module.GoModule.Dir)
 	if err != nil {
 		return err
 	}
-	// fmt.Println(parsedModule)
 	service, err := workflowspec.GetServiceByName(iface.Package, iface.Name)
 	if err != nil {
 		return err
 	}
 	ifaceMap := MatchStructToIface(parsedModule.Packages[iface.Package].Structs, parsedModule.Packages[iface.Package].Interfaces)
 	srcServiceFields := parsedModule.Packages[iface.Package].Structs[ifaceMap[iface.BaseName]].Fields
-
-	//service.Iface.Methods
+	downstreamCalls := make(map[string][]DownstreamCall, 0)
 	for _, arg := range service.Constructor.GetArguments() {
 		argType := arg.GetType()
 		argPackage := strings.Split(argType, ".")[0]
 		if !gocode.IsBasicType(argType) && !gocode.IsBuiltinPackage(argPackage) {
 			slog.Info("%s declared as a dependency on Interface %s", arg.GetType(), iface.BaseName)
 
-			// targetService, err := workflowspec.GetServiceByName(iface.Package, argIface)
-			// if err != nil {
-			// 	return err
-			// }
-
 			for _, dec := range service.Iface.File.Ast.Decls {
 				d, ok := dec.(*ast.FuncDecl)
-				if ok {
-					// idx := slices.IndexFunc(maps.Keys(iface.Methods, func(method gocode.Func) bool { return c.Key == "key1" })
 
-					// fmt.Println(tgtServiceFields)
-					FindDownstreamCalls(srcServiceFields, d.Body, d.Recv)
+				if calls, err := FindDownstreamCalls(srcServiceFields, d.Body, d.Recv, d.Name); err != nil {
+					if len(calls) > 0 {
+						downstreamCalls[d.Name] = calls
+					}
 				}
 			}
 		}

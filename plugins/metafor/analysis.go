@@ -2,8 +2,8 @@ package metafor
 
 import (
 	"errors"
-	"fmt"
 	"go/ast"
+	"strings"
 
 	"github.com/blueprint-uservices/blueprint/plugins/golang/goparser"
 )
@@ -30,28 +30,41 @@ type DownstreamCall struct {
 // Output: []DownstreamCall{{ServiceName: ServiceB, MethodName: Bar}}
 
 func FindDownstreamCalls(fields map[string]*goparser.ParsedField, body *ast.BlockStmt, receiver *ast.FieldList) ([]DownstreamCall, error) {
+	downStreamCalls := []DownstreamCall{}
 	if receiver == nil {
 		return []DownstreamCall{}, nil
 	}
 	if body == nil || fields == nil {
 		return []DownstreamCall{}, errors.New("field and body cannot be nil")
 	}
-	// TODO: Parse the `body` to find all the downstream calls made by this function
-	//parse the body,
-	identifier := receiver.List[0].Names[0] //Receiver is the user defined name of the this pointer (a * ServiceA)
-	fmt.Println(identifier)
+	receiverIdentifier := receiver.List[0].Names[0]
+	// fieldNames := make([]string, 0)
 
-	// fields[""].Type //What are the fields of a?
-	//What are the methods being called on the fields of A
-	//Pattern match for receiver.FieldName.Methodcall()
-	fieldNames := make([]string, 0)
+	// for k, _ := range fields {
+	// 	fieldNames = append(fieldNames, k)
+	// }
 
-	for k, _ := range fields {
-		fieldNames = append(fieldNames, k)
-	}
-	fmt.Println(fieldNames[len(body.List)-1])
+	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+		if decl, ok := n.(*ast.CallExpr); ok {
+			if methodCall, ok := decl.Fun.(*ast.SelectorExpr); ok {
+				methodName := methodCall.Sel.Name
+				if fieldSelector, ok := methodCall.X.(*ast.SelectorExpr); ok {
+					//If the function call is of the form [receiver].[fieldSelector].[methodName], then add it to the list of DownStreamCalls
+					if receiver, ok := fieldSelector.X.(*ast.Ident); ok && receiver.Name == receiverIdentifier.Name {
+						typeName:=strings.Split(fields[fieldSelector.Sel.Name].GetType(), ".")
+						downStreamCalls = append(downStreamCalls, DownstreamCall{
+							ServiceName: typeName[len(typeName)-1],
+							MethodName:  methodName,
+						})
+					}
+				}
+			}
 
-	return []DownstreamCall{}, errors.New("Not implemented")
+		}
+		//If the current node is not a CallExpr, keep traversing regardless incase there's a callexpr lying at a deeper level.
+		return true
+	})
+	return downStreamCalls, nil
 }
 
 // https://github.com/Blueprint-uServices/blueprint/compare/main...workflow_method_impls
