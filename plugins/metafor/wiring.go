@@ -133,7 +133,6 @@ func Convert(spec wiring.WiringSpec, serviceName, traceFile string) string {
 	}
 
 	clientNext := ptr.AddSrcModifier(spec, clientWrapper)
-
 	spec.Define(clientWrapper, &MetaforClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		var wrapped golang.Service
 
@@ -141,7 +140,7 @@ func Convert(spec wiring.WiringSpec, serviceName, traceFile string) string {
 			return nil, blueprint.Errorf("Metafor %s expected %s to be a golang.Service, but encountered %s", clientWrapper, clientNext, err)
 		}
 
-		return newMetaforClient(clientWrapper, wrapped, &metaforRep,traceFile)
+		return newMetaforClient(clientWrapper, wrapped, &metaforRep, traceFile)
 	})
 	return serviceName
 }

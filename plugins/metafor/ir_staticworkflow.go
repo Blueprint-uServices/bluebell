@@ -3,8 +3,10 @@ package metafor
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
 	"os"
 	"reflect"
+	"strings"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/blueprint"
@@ -12,6 +14,9 @@ import (
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/plugins/golang"
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gocode"
+	"github.com/blueprint-uservices/blueprint/plugins/golang/goparser"
+	"github.com/blueprint-uservices/blueprint/plugins/workflow/workflowspec"
+	"golang.org/x/exp/slog"
 )
 
 type MetaforTrace struct {
@@ -38,6 +43,30 @@ func ParseTrace(traceFile string) (*MetaforTrace, error) {
 	return traceData, nil
 }
 
+// For now,
+func MatchStructToIface(structs map[string]*goparser.ParsedStruct, interfaces map[string]*goparser.ParsedInterface) map[string]string {
+	result := make(map[string]string, len(interfaces))
+
+	for _, strct := range structs {
+		for _, iface := range interfaces {
+			if len(strct.Methods) < len(iface.Methods) {
+				continue
+			}
+			implements := true
+			for m := range iface.Methods {
+				if _, ok := strct.Methods[m]; !ok {
+					implements = false
+					break
+				}
+			}
+			if implements {
+				result[iface.Name] = strct.Name
+			}
+		}
+	}
+	return result
+}
+
 // Blueprint IR node representing a Metafor node
 type MetaforClient struct {
 	golang.Service
@@ -62,7 +91,6 @@ func newMetaforClient(name string, server ir.IRNode, metaforRep *config.MetaforC
 	node.InstanceName = name
 	node.Wrapped = serverNode
 	node.outputPackage = "metafor"
-
 	node.MetaforRep = metaforRep
 	if traceFile != "" {
 		td, err := ParseTrace(traceFile)
@@ -111,6 +139,47 @@ func (node *MetaforClient) GenerateFuncs(builder golang.ModuleBuilder) error {
 	iface, err := golang.GetGoInterface(builder, node)
 	if err != nil {
 		return err
+	}
+	module, err := goparser.FindPackageModule(iface.Package)
+	if err != nil {
+		return err
+	}
+	moduleSet := goparser.New(nil)
+	//There should be a better way of doing this. Idk what it is.
+	parsedModule, err := moduleSet.AddModule(module.GoModule.Dir)
+	if err != nil {
+		return err
+	}
+	// fmt.Println(parsedModule)
+	service, err := workflowspec.GetServiceByName(iface.Package, iface.Name)
+	if err != nil {
+		return err
+	}
+	ifaceMap := MatchStructToIface(parsedModule.Packages[iface.Package].Structs, parsedModule.Packages[iface.Package].Interfaces)
+	srcServiceFields := parsedModule.Packages[iface.Package].Structs[ifaceMap[iface.BaseName]].Fields
+
+	//service.Iface.Methods
+	for _, arg := range service.Constructor.GetArguments() {
+		argType := arg.GetType()
+		argPackage := strings.Split(argType, ".")[0]
+		if !gocode.IsBasicType(argType) && !gocode.IsBuiltinPackage(argPackage) {
+			slog.Info("%s declared as a dependency on Interface %s", arg.GetType(), iface.BaseName)
+
+			// targetService, err := workflowspec.GetServiceByName(iface.Package, argIface)
+			// if err != nil {
+			// 	return err
+			// }
+
+			for _, dec := range service.Iface.File.Ast.Decls {
+				d, ok := dec.(*ast.FuncDecl)
+				if ok {
+					// idx := slices.IndexFunc(maps.Keys(iface.Methods, func(method gocode.Func) bool { return c.Key == "key1" })
+
+					// fmt.Println(tgtServiceFields)
+					FindDownstreamCalls(srcServiceFields, d.Body, d.Recv)
+				}
+			}
+		}
 	}
 
 	var methods = make(map[string]config.API)
