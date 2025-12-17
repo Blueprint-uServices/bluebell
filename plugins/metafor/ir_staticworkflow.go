@@ -178,10 +178,12 @@ func (node *MetaforClient) GenerateFuncs(builder golang.ModuleBuilder) error {
 	for methodName := range iface.Methods {
 		downstreamServices := []config.DownstreamAPI{}
 		for _, downstreamCall := range downstreamCalls[methodName] {
+
 			downstreamServices = append(downstreamServices, config.DownstreamAPI{
-				Source: iface.Name,
-				Target: downstreamCall.ServiceName,
-				API:    downstreamCall.MethodName,
+				Source:       iface.Name,
+				Target:       downstreamCall.ServiceName,
+				API:          downstreamCall.MethodName,
+				BlockingType: downstreamCall.BlockingType,
 			})
 		}
 		methods[methodName] = config.API{

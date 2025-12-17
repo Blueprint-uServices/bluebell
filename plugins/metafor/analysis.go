@@ -8,19 +8,17 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/golang/goparser"
 )
 
-type BlockingTypes int
-
-const (
-	UNBLOCKED_NO_WAIT = iota
-	UNBLOCKED_WAIT
-	BLOCKED_WAIT
-)
-
 type DownstreamCall struct {
 	ServiceName  string
 	MethodName   string
-	BlockingType BlockingTypes
+	BlockingType string
 }
+
+var (
+	BLOCKED_WAIT      = "BLOCKED_WAIT"
+	UNBLOCKED_NO_WAIT = "UNBLOCKED_NO_WAIT"
+	UNBLOCKED_WAIT    = "UNBLOCKED_WAIT"
+)
 
 // Returns the list of all downstream calls made by the method body of the struct.
 // @param fields: Map of all fields and its parsed information
@@ -90,6 +88,7 @@ func FindDownstreamCalls(fields map[string]*goparser.ParsedField, body *ast.Bloc
 				}
 			}
 		}
+		//There isn't a simple pattern to look for in the case of UNBLOCKED_WAIT calls that immediately comes to mind.
 		//If the current node is not a CallExpr or GoStmt, keep traversing regardless incase there's  lying at a deeper level.
 		return true
 	})

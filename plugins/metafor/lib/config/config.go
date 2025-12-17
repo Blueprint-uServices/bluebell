@@ -23,11 +23,12 @@ type API struct {
 }
 
 type DownstreamAPI struct {
-	Source  string `json:"source"`
-	Target  string `json:"target"`
-	API     string `json:"api"`
-	Timeout int    `json:"timeout"`
-	Retry   int    `json:"retry"`
+	Source       string `json:"source"`
+	Target       string `json:"target"`
+	API          string `json:"api"`
+	Timeout      int    `json:"timeout"`
+	Retry        int    `json:"retry"`
+	BlockingType string `json:"blocking_type"`
 }
 
 func LoadConfig(path string) (MetaforConfig, error) {
