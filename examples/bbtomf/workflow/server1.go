@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"time"
-
 )
 
 type IfaceServer1 interface {
@@ -24,7 +23,6 @@ func NewServer1(ctx context.Context, server2 IfaceServer2) (IfaceServer1, error)
 	}, nil
 }
 
-
 func (s *ImplServer1) Get(ctx context.Context) error {
 	fmt.Println("Get called on server1")
 	time.Sleep(100 * time.Millisecond)
@@ -40,6 +38,7 @@ func (s *ImplServer1) Put(ctx context.Context) error {
 func (s *ImplServer1) List(ctx context.Context) error {
 	fmt.Println("List called on server1")
 	time.Sleep(500 * time.Millisecond)
+	go s.server2.Get(ctx)
 	return nil
 }
 

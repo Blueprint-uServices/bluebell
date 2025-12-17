@@ -8,9 +8,18 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/golang/goparser"
 )
 
+type BlockingTypes int
+
+const (
+	UNBLOCKED_NO_WAIT = iota
+	UNBLOCKED_WAIT
+	BLOCKED_WAIT
+)
+
 type DownstreamCall struct {
-	ServiceName string
-	MethodName  string
+	ServiceName  string
+	MethodName   string
+	BlockingType BlockingTypes
 }
 
 // Returns the list of all downstream calls made by the method body of the struct.
@@ -45,23 +54,43 @@ func FindDownstreamCalls(fields map[string]*goparser.ParsedField, body *ast.Bloc
 	// }
 
 	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+		//If the function call looks like a.serviceB.Bar(ctx), consider it to be a [BlockingTypes.BLOCKED_WAIT] call
 		if decl, ok := n.(*ast.CallExpr); ok {
 			if methodCall, ok := decl.Fun.(*ast.SelectorExpr); ok {
 				methodName := methodCall.Sel.Name
 				if fieldSelector, ok := methodCall.X.(*ast.SelectorExpr); ok {
 					//If the function call is of the form [receiver].[fieldSelector].[methodName], then add it to the list of DownStreamCalls
 					if receiver, ok := fieldSelector.X.(*ast.Ident); ok && receiver.Name == receiverIdentifier.Name {
-						typeName:=strings.Split(fields[fieldSelector.Sel.Name].GetType(), ".")
+						typeName := strings.Split(fields[fieldSelector.Sel.Name].GetType(), ".")
 						downStreamCalls = append(downStreamCalls, DownstreamCall{
-							ServiceName: typeName[len(typeName)-1],
-							MethodName:  methodName,
+							ServiceName:  typeName[len(typeName)-1],
+							MethodName:   methodName,
+							BlockingType: BLOCKED_WAIT,
 						})
+						return false
 					}
 				}
 			}
-
 		}
-		//If the current node is not a CallExpr, keep traversing regardless incase there's a callexpr lying at a deeper level.
+		//If the function call looks like go a.serviceB.Bar(ctx), consider it to be a [BlockingTypes.UNBLOCKED_NO_WAIT] call
+		if decl, ok := n.(*ast.GoStmt); ok {
+			if methodCall, ok := decl.Call.Fun.(*ast.SelectorExpr); ok {
+				methodName := methodCall.Sel.Name
+				if fieldSelector, ok := methodCall.X.(*ast.SelectorExpr); ok {
+					//If the function call is of the form [receiver].[fieldSelector].[methodName], then add it to the list of DownStreamCalls
+					if receiver, ok := fieldSelector.X.(*ast.Ident); ok && receiver.Name == receiverIdentifier.Name {
+						typeName := strings.Split(fields[fieldSelector.Sel.Name].GetType(), ".")
+						downStreamCalls = append(downStreamCalls, DownstreamCall{
+							ServiceName:  typeName[len(typeName)-1],
+							MethodName:   methodName,
+							BlockingType: UNBLOCKED_NO_WAIT,
+						})
+						return false
+					}
+				}
+			}
+		}
+		//If the current node is not a CallExpr or GoStmt, keep traversing regardless incase there's  lying at a deeper level.
 		return true
 	})
 	return downStreamCalls, nil
