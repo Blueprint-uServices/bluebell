@@ -30,6 +30,5 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	apply_defaults(spec, server2, 8, 8, 8, "500ms", "ptraces.json")
 	services = append(services, server1)
 	services = append(services, server2)
-	// print(metafor.EmitDSL())
 	return services, nil
 }

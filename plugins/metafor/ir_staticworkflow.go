@@ -20,7 +20,7 @@ import (
 )
 
 type MetaforTrace struct {
-	//First string is a mapping between a [MetaforClient.InstanceName] and its corresponding API's properties
+	//First string is a mapping between a [gocode.ServiceInterface.Name] for a given [MetaforClient.Wrapped] instance and its corresponding API's properties
 	//Second string is a mapping between the list of methods of a specific [MetaforClient] instance and its API description
 	Servers map[string]map[string]API `json:"servers"`
 }
@@ -43,7 +43,6 @@ func ParseTrace(traceFile string) (*MetaforTrace, error) {
 	return traceData, nil
 }
 
-// For now,
 func MatchStructToIface(structs map[string]*goparser.ParsedStruct, interfaces map[string]*goparser.ParsedInterface) map[string]string {
 	result := make(map[string]string, len(interfaces))
 
@@ -164,11 +163,12 @@ func (node *MetaforClient) GenerateFuncs(builder golang.ModuleBuilder) error {
 
 			for _, dec := range service.Iface.File.Ast.Decls {
 				d, ok := dec.(*ast.FuncDecl)
-
-				if calls, err := FindDownstreamCalls(srcServiceFields, d.Body, d.Recv, d.Name); err != nil {
-					if len(calls) > 0 {
-						downstreamCalls[d.Name] = calls
+				if ok {
+					calls, err := FindDownstreamCalls(srcServiceFields, d.Body, d.Recv)
+					if err != nil {
+						return err
 					}
+					downstreamCalls[d.Name.Name] = calls
 				}
 			}
 		}
@@ -176,16 +176,23 @@ func (node *MetaforClient) GenerateFuncs(builder golang.ModuleBuilder) error {
 
 	var methods = make(map[string]config.API)
 	for methodName := range iface.Methods {
-
+		downstreamServices := []config.DownstreamAPI{}
+		for _, downstreamCall := range downstreamCalls[methodName] {
+			downstreamServices = append(downstreamServices, config.DownstreamAPI{
+				Source: iface.Name,
+				Target: downstreamCall.ServiceName,
+				API:    downstreamCall.MethodName,
+			})
+		}
 		methods[methodName] = config.API{
 			ProcessingRate:     node.TraceData.Servers[node.InstanceName][methodName].ProcessingRate,
-			DownstreamServices: []config.DownstreamAPI{},
+			DownstreamServices: downstreamServices,
 		}
 
 	}
 
 	metaforRep.Servers = append(metaforRep.Servers, config.Server{
-		Name: node.InstanceName,
+		Name: iface.Name,
 		APIs: methods,
 	})
 
