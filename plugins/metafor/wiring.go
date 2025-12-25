@@ -125,6 +125,7 @@ func CreateWorkflow(
 }
 
 func Convert(spec wiring.WiringSpec, serviceName, traceFile string) string {
+
 	clientWrapper := serviceName + ".client.metafor"
 
 	ptr := pointer.GetPointer(spec, serviceName)
@@ -132,7 +133,7 @@ func Convert(spec wiring.WiringSpec, serviceName, traceFile string) string {
 		slog.Error("Unable to add metafor to " + serviceName + " as it is not a pointer")
 	}
 
-	clientNext := ptr.AddSrcModifier(spec, clientWrapper)
+	clientNext := ptr.AddDstModifier(spec, clientWrapper)
 	spec.Define(clientWrapper, &MetaforClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		var wrapped golang.Service
 

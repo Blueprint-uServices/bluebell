@@ -1,6 +1,6 @@
 module github.com/blueprint-uservices/bluebell/plugins/workerpool
 
-go 1.24.6
+go 1.23.1
 
 require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20250815220819-bcd4a51069cb
 
@@ -14,5 +14,5 @@ require (
 
 require (
 	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20250815220819-bcd4a51069cb
-	golang.org/x/exp v0.0.0-20240416160154-fe59bbe5cc7f // indirect
+	golang.org/x/exp v0.0.0-20240416160154-fe59bbe5cc7f
 )
