@@ -9,10 +9,12 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 	"github.com/blueprint-uservices/blueprint/plugins/goproc"
 	"github.com/blueprint-uservices/blueprint/plugins/http"
+	"github.com/blueprint-uservices/blueprint/plugins/jaeger"
 	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
 	"github.com/blueprint-uservices/blueprint/plugins/retries"
 	bworkflow "github.com/blueprint-uservices/blueprint/plugins/workflow"
 	"github.com/blueprint-uservices/blueprint/plugins/workload"
+	"github.com/blueprint-uservices/blueprint/plugins/opentelemetry"
 )
 
 var Metafor = cmdbuilder.SpecOption{
@@ -23,11 +25,12 @@ var Metafor = cmdbuilder.SpecOption{
 
 func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
-	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int64, timeout, traceFile string) string {
+	collector := jaeger.Collector(spec, "jaeger")
+		apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int64, timeout, traceFile string) string {
 		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
 		retries.AddRetriesWithTimeouts(spec, service_name, retry, timeout)
 		metafor.Convert(spec, service_name, traceFile)
-
+		opentelemetry.Instrument(spec,service_name,collector)
 		http.Deploy(spec, service_name)
 		goproc.Deploy(spec, service_name)
 		

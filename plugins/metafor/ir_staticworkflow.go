@@ -3,6 +3,8 @@ package metafor
 import (
 	"encoding/json"
 	"fmt"
+
+	// "fmt"
 	"go/ast"
 	"os"
 	"reflect"
@@ -71,7 +73,6 @@ type MetaforClient struct {
 	golang.Service
 	golang.GeneratesFuncs
 	golang.Instantiable
-
 	InstanceName  string
 	Wrapped       golang.Service
 	TimeoutValue  *ir.IRValue
