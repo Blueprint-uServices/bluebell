@@ -8,9 +8,12 @@ import (
 
 func main() {
 	name := "twoserver"
+	specs.ProcessedTraceFile = "ptraces.json"
 	cmdbuilder.MakeAndExecute(
 		name,
 		specs.Metafor,
 	)
+	
+
 	metafor.PrintMetaforRep()
 }
