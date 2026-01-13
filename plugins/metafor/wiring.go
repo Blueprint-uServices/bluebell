@@ -1,36 +1,18 @@
-// Package metafor provides a plugin to generate and include a metafor analyzer instance in a Blueprint application.
-//
-// # Wiring Spec Usage
-//
-// To instantiate a metafor container:
-//
-//	service_name := metafor.Convert(spec, <service_name>)
-//
-// # Artifacts Generated
-//
-//  1. The package generates a metafor .
-//
-// [metafor]: github.com/blueprint-uservices/bluebell/plugins/metafor
 package metafor
 
 import (
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/metaforparser"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/servicegen"
-	"github.com/blueprint-uservices/blueprint/blueprint/pkg/blueprint"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/pointer"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
-	"github.com/blueprint-uservices/blueprint/plugins/golang"
 )
-
-var metaforRep config.MetaforConfig
 
 func ParseMetaforSpec(filePath string) (config.MetaforConfig, error) {
 	return metaforparser.ParseIntoConfig(filePath)
@@ -122,28 +104,6 @@ func CreateWorkflow(
 	}
 
 	return serviceNames, nil
-}
-
-func Convert(spec wiring.WiringSpec, serviceName, traceFile string) string {
-
-	clientWrapper := serviceName + ".client.metafor"
-
-	ptr := pointer.GetPointer(spec, serviceName)
-	if ptr == nil {
-		slog.Error("Unable to add metafor to " + serviceName + " as it is not a pointer")
-	}
-
-	clientNext := ptr.AddDstModifier(spec, clientWrapper)
-	spec.Define(clientWrapper, &MetaforClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
-		var wrapped golang.Service
-
-		if err := ns.Get(clientNext, &wrapped); err != nil {
-			return nil, blueprint.Errorf("Metafor %s expected %s to be a golang.Service, but encountered %s", clientWrapper, clientNext, err)
-		}
-
-		return newMetaforClient(clientWrapper, wrapped, &metaforRep, traceFile)
-	})
-	return serviceName
 }
 
 func PrintMetaforRep() {

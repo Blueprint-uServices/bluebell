@@ -2,6 +2,7 @@ package metafor
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"strings"
 
@@ -44,12 +45,8 @@ func FindDownstreamCalls(fields map[string]*goparser.ParsedField, body *ast.Bloc
 	if body == nil || fields == nil {
 		return []DownstreamCall{}, errors.New("field and body cannot be nil")
 	}
-	receiverIdentifier := receiver.List[0].Names[0]
-	// fieldNames := make([]string, 0)
 
-	// for k, _ := range fields {
-	// 	fieldNames = append(fieldNames, k)
-	// }
+	receiverIdentifier := receiver.List[0].Names[0]
 
 	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
 		//If the function call looks like a.serviceB.Bar(ctx), consider it to be a [BlockingTypes.BLOCKED_WAIT] call
@@ -59,7 +56,9 @@ func FindDownstreamCalls(fields map[string]*goparser.ParsedField, body *ast.Bloc
 				if fieldSelector, ok := methodCall.X.(*ast.SelectorExpr); ok {
 					//If the function call is of the form [receiver].[fieldSelector].[methodName], then add it to the list of DownStreamCalls
 					if receiver, ok := fieldSelector.X.(*ast.Ident); ok && receiver.Name == receiverIdentifier.Name {
-						typeName := strings.Split(fields[fieldSelector.Sel.Name].GetType(), ".")
+						fmt.Println(fields)
+						ifaceName := fields[fieldSelector.Sel.Name].GetType()
+						typeName := strings.Split(ifaceName, ".")
 						downStreamCalls = append(downStreamCalls, DownstreamCall{
 							ServiceName:  typeName[len(typeName)-1],
 							MethodName:   methodName,
