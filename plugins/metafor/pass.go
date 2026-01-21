@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"log"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
+	"github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/analysis"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -23,6 +23,7 @@ import (
 // TODO: Make PR in blueprint to export these values directly from the plugin or switch convention to define prop values on the root handler rather than child handlers
 var timeoutSuffix = ".client.timeout"
 var retrySuffix = ".client.retrier"
+
 var metaforRep config.MetaforConfig
 
 type MetaforTrace struct {
@@ -70,17 +71,20 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 	handlers := workflow.FilterWorkflowNodes(all_nodes)
 
 	for _, handler := range handlers {
-		log.Printf("Printing handler %s def\n", handler.Name())
 		def := spec.GetDef(handler.Name() + timeoutSuffix)
-		log.Printf("%s:%s\n", timeouts.PROP_TIMEOUT, def.Properties[timeouts.PROP_TIMEOUT])
 		tout, err := time.ParseDuration(def.Properties[timeouts.PROP_TIMEOUT][0].(string))
 		if err != nil {
 			return false, err
 		}
 		timeout := tout.Milliseconds()
 		def = spec.GetDef(handler.Name() + retrySuffix)
-		log.Printf("%s:%s\n", timeouts.PROP_TIMEOUT, def.Properties[retries.PROP_MAXRETRY][0].(int64))
+
 		retries := def.Properties[retries.PROP_MAXRETRY][0].(int64)
+
+		def = spec.GetDef(handler.Name() + workerpool.IRNODE_WORKERPOOL_SUFFIX)
+
+		qsize := def.Properties[workerpool.PROP_QUEUESIZE][0].(uint)
+		workerpool := def.Properties[workerpool.PROP_WORKERPOOL][0].(uint)
 
 		iface := handler.ServiceInfo.Iface
 		downstreamCalls := make(map[string][]DownstreamCall, 0)
@@ -124,8 +128,10 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 			}
 		}
 		metaforRep.Servers = append(metaforRep.Servers, config.Server{
-			Name: iface.Name,
-			APIs: methods,
+			Name:       iface.Name,
+			APIs:       methods,
+			ThreadPool: workerpool,
+			QueueSize:  qsize,
 		})
 	}
 

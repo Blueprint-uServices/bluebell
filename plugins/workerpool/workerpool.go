@@ -16,6 +16,10 @@ import (
 	"golang.org/x/exp/slog"
 )
 
+var PROP_WORKERPOOL = "Workerpool"
+var PROP_QUEUESIZE = "QueueSize"
+var IRNODE_WORKERPOOL_SUFFIX = ".workerpool.server"
+
 type serverArgs struct {
 	Package         golang.PackageInfo
 	Service         *gocode.ServiceInterface
@@ -31,7 +35,9 @@ type serverArgs struct {
 // [Instrument] can be called from the wiring specification to add logging statements to every method in both the server and client side code of Service with `serviceName`.
 func Instrument(spec wiring.WiringSpec, serviceName string, threadCount, queueSize uint) {
 	// Define the names for the wrapper nodes we are adding to the Blueprint IR
-	wrapper_name := serviceName + ".workerpool.server"
+	wrapper_name := serviceName + IRNODE_WORKERPOOL_SUFFIX
+	spec.AddProperty(wrapper_name, PROP_WORKERPOOL, threadCount)
+	spec.AddProperty(wrapper_name, PROP_QUEUESIZE, queueSize)
 
 	// Get the pointer for the serviceName to ensure that the newly defined wrapper IR node will be attached to the node chain of the desired service
 	ptr := pointer.GetPointer(spec, serviceName)
