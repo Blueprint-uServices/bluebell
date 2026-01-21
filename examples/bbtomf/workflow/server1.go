@@ -38,14 +38,14 @@ func (s *ImplServer1) Put(ctx context.Context) error {
 func (s *ImplServer1) List(ctx context.Context) error {
 	fmt.Println("List called on server1")
 	time.Sleep(500 * time.Millisecond)
-	go s.server2.Get(ctx)
+	go s.server2.Get2(ctx)
 	return nil
 }
 
 func (s *ImplServer1) Insert(ctx context.Context) error {
 	fmt.Println("Insert called on server1")
 	time.Sleep(100 * time.Millisecond)
-	if err := s.server2.Insert(ctx); err != nil {
+	if err := s.server2.Insert2(ctx); err != nil {
 		return err
 	}
 	return nil

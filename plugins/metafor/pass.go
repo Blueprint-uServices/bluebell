@@ -2,19 +2,27 @@ package metafor
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
+	"log"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/analysis"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gocode"
+	"github.com/blueprint-uservices/blueprint/plugins/retries"
+	"github.com/blueprint-uservices/blueprint/plugins/timeouts"
 	"github.com/blueprint-uservices/blueprint/plugins/workflow"
 	"golang.org/x/exp/slog"
 )
 
+// TODO: Make PR in blueprint to export these values directly from the plugin or switch convention to define prop values on the root handler rather than child handlers
+var timeoutSuffix = ".client.timeout"
+var retrySuffix = ".client.retrier"
 var metaforRep config.MetaforConfig
 
 type MetaforTrace struct {
@@ -45,8 +53,14 @@ type MetaforPass struct {
 	TraceData MetaforTrace
 }
 
+// Instantiate a new MetaforPass
+// Panics if trace file does not exist
 func NewMetaforPass(traceFile string) analysis.IRAnalysisPass {
-	return &MetaforPass{}
+	traceData, err := ParseTrace(traceFile)
+	if err != nil {
+		panic(err)
+	}
+	return &MetaforPass{TraceData: *traceData}
 }
 
 // Implements analysis.IRAnalysisPass
@@ -56,6 +70,18 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 	handlers := workflow.FilterWorkflowNodes(all_nodes)
 
 	for _, handler := range handlers {
+		log.Printf("Printing handler %s def\n", handler.Name())
+		def := spec.GetDef(handler.Name() + timeoutSuffix)
+		log.Printf("%s:%s\n", timeouts.PROP_TIMEOUT, def.Properties[timeouts.PROP_TIMEOUT])
+		tout, err := time.ParseDuration(def.Properties[timeouts.PROP_TIMEOUT][0].(string))
+		if err != nil {
+			return false, err
+		}
+		timeout := tout.Milliseconds()
+		def = spec.GetDef(handler.Name() + retrySuffix)
+		log.Printf("%s:%s\n", timeouts.PROP_TIMEOUT, def.Properties[retries.PROP_MAXRETRY][0].(int64))
+		retries := def.Properties[retries.PROP_MAXRETRY][0].(int64)
+
 		iface := handler.ServiceInfo.Iface
 		downstreamCalls := make(map[string][]DownstreamCall, 0)
 		for _, arg := range handler.ServiceInfo.Constructor.GetArguments() {
@@ -88,6 +114,8 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 					Target:       downstreamCall.ServiceName,
 					API:          downstreamCall.MethodName,
 					BlockingType: downstreamCall.BlockingType,
+					Timeout:      int(timeout),
+					Retry:        int(retries),
 				})
 			}
 			methods[methodName] = config.API{
@@ -115,3 +143,8 @@ func (p *MetaforPass) Name() string {
 
 // Implements analysis.IRAnalysisPass
 func (p *MetaforPass) ImplementsAnalysisPass() {}
+
+func PrintMetaforRep() {
+	b, _ := json.MarshalIndent(metaforRep, "", " ")
+	fmt.Println(string(b))
+}

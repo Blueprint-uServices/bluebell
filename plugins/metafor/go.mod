@@ -1,18 +1,19 @@
 module github.com/blueprint-uservices/bluebell/plugins/metafor
 
-go 1.23.1
+go 1.24.0
 
 require (
-	golang.org/x/exp v0.0.0-20240416160154-fe59bbe5cc7f
-	golang.org/x/text v0.27.0
+	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260114123520-b0aaba3e4a68
+	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260114123520-b0aaba3e4a68
+	golang.org/x/exp v0.0.0-20260112195511-716be5621a96
+	golang.org/x/text v0.33.0
 )
 
 require (
-	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260107093301-ab9a0337e606 // indirect
-	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260107093301-ab9a0337e606 // indirect
-	github.com/otiai10/copy v1.14.0 // indirect
-	golang.org/x/mod v0.25.0 // indirect
-	golang.org/x/sync v0.16.0 // indirect
-	golang.org/x/sys v0.33.0 // indirect
-	golang.org/x/tools v0.34.0 // indirect
+	github.com/otiai10/copy v1.14.1 // indirect
+	github.com/otiai10/mint v1.6.3 // indirect
+	golang.org/x/mod v0.32.0 // indirect
+	golang.org/x/sync v0.19.0 // indirect
+	golang.org/x/sys v0.40.0 // indirect
+	golang.org/x/tools v0.41.0 // indirect
 )

@@ -1,7 +1,6 @@
 package metafor
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -104,9 +103,4 @@ func CreateWorkflow(
 	}
 
 	return serviceNames, nil
-}
-
-func PrintMetaforRep() {
-	b, _ := json.MarshalIndent(metaforRep, "", " ")
-	fmt.Println(string(b))
 }

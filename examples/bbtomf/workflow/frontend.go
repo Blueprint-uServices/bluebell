@@ -6,7 +6,7 @@ import (
 )
 
 type Frontend interface {
-	Get(ctx context.Context) error
+	Run(ctx context.Context) error
 }
 
 type ImplFrontend struct {
@@ -21,7 +21,7 @@ func NewFrontend(ctx context.Context, server1 IfaceServer1, server2 IfaceServer2
 	}, nil
 }
 
-func (s *ImplFrontend) Get(ctx context.Context) error {
+func (s *ImplFrontend) Run(ctx context.Context) error {
 	fmt.Println("Running server1's functions")
 	err := s.server1.Insert(ctx)
 	if err != nil {
@@ -44,17 +44,17 @@ func (s *ImplFrontend) Get(ctx context.Context) error {
 		return err
 	}
 	fmt.Println("Running server2's functions")
-	err = s.server2.Insert(ctx)
+	err = s.server2.Insert2(ctx)
 	if err != nil {
 		fmt.Println("Failed to insert")
 		return err
 	}
-	err = s.server2.Get(ctx)
+	err = s.server2.Get2(ctx)
 	if err != nil {
 		fmt.Println("Failed to get")
 		return err
 	}
-	err = s.server2.List(ctx)
+	err = s.server2.List2(ctx)
 	if err != nil {
 		fmt.Println("Failed to list")
 		return err
