@@ -101,7 +101,11 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 		})
 	}
 
-	return false, nil
+	// Add the newly built metaforspec node to the application's children
+	metaforspec_node := newMetaforSpecNode(&metaforRep, app.ApplicationName)
+	app.Children = append(app.Children, metaforspec_node)
+
+	return true, nil
 }
 
 // Implements analysis.IRAnalysisPass
