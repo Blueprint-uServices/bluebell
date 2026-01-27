@@ -7,6 +7,7 @@ require (
 	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260114123520-b0aaba3e4a68
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96
 	golang.org/x/text v0.33.0
+	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0
 )
 
 require (
@@ -17,3 +18,4 @@ require (
 	golang.org/x/sys v0.40.0 // indirect
 	golang.org/x/tools v0.41.0 // indirect
 )
+replace github.com/blueprint-uservices/bluebell/plugins/workerpool => ../workerpool

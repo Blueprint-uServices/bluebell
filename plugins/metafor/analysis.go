@@ -48,7 +48,7 @@ func FindDownstreamCalls(fields map[string]*goparser.ParsedField, body *ast.Bloc
 
 	receiverIdentifier := receiver.List[0].Names[0]
 
-	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+	ast.Inspect(body, func(n ast.Node) bool {
 		//If the function call looks like a.serviceB.Bar(ctx), consider it to be a [BlockingTypes.BLOCKED_WAIT] call
 		if decl, ok := n.(*ast.CallExpr); ok {
 			if methodCall, ok := decl.Fun.(*ast.SelectorExpr); ok {
