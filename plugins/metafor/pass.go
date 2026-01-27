@@ -20,10 +20,6 @@ import (
 	"golang.org/x/exp/slog"
 )
 
-// TODO: Make PR in blueprint to export these values directly from the plugin or switch convention to define prop values on the root handler rather than child handlers
-var timeoutSuffix = ".client.timeout"
-var retrySuffix = ".client.retrier"
-
 var metaforRep config.MetaforConfig
 
 type MetaforTrace struct {
@@ -71,13 +67,13 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 	handlers := workflow.FilterWorkflowNodes(all_nodes)
 
 	for _, handler := range handlers {
-		def := spec.GetDef(handler.Name() + timeoutSuffix)
+		def := spec.GetDef(handler.Name() + timeouts.IRNODE_TIMEOUT_SUFFIX)
 		tout, err := time.ParseDuration(def.Properties[timeouts.PROP_TIMEOUT][0].(string))
 		if err != nil {
 			return false, err
 		}
 		timeout := tout.Milliseconds()
-		def = spec.GetDef(handler.Name() + retrySuffix)
+		def = spec.GetDef(handler.Name() + retries.IRNODE_RETRIER_SUFFIX)
 
 		retries := def.Properties[retries.PROP_MAXRETRY][0].(int64)
 
