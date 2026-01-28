@@ -48,7 +48,7 @@ type MetaforPass struct {
 func NewMetaforPass(traceFile string) analysis.IRAnalysisPass {
 	traceData, err := ParseTrace(traceFile)
 	if err != nil {
-		panic(err)
+		return &MetaforPass{}
 	}
 	return &MetaforPass{TraceData: *traceData}
 }
