@@ -16,7 +16,6 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/workload"
 )
 
-var ProcessedTraceFile = ""
 var Metafor = cmdbuilder.SpecOption{
 	Name:        "metafor",
 	Description: "Converts Blueprint spec into Metafor DSL",
@@ -26,10 +25,9 @@ var Metafor = cmdbuilder.SpecOption{
 func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 	collector := jaeger.Collector(spec, "jaeger")
-	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int64, timeout, traceFile string) string {
+	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int64, timeout string) string {
 		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
 		retries.AddRetriesWithTimeouts(spec, service_name, retry, timeout)
-		// metafor.Convert(spec, service_name, traceFile)
 		opentelemetry.Instrument(spec, service_name, collector)
 		http.Deploy(spec, service_name)
 		goproc.Deploy(spec, service_name)
@@ -42,9 +40,9 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	server1 := bworkflow.Service[workflow.IfaceServer1](spec, "server1", "server2")
 	frontend := bworkflow.Service[workflow.Frontend](spec, "frontend", "server1", "server2")
 
-	apply_defaults(spec, server1, 8, 8, 8, "550ms", ProcessedTraceFile)
-	apply_defaults(spec, server2, 8, 8, 8, "550ms", ProcessedTraceFile)
-	apply_defaults(spec, frontend, 8, 8, 8, "550ms", ProcessedTraceFile)
+	apply_defaults(spec, server1, 8, 8, 8, "550ms")
+	apply_defaults(spec, server2, 8, 8, 8, "550ms")
+	apply_defaults(spec, frontend, 8, 8, 8, "550ms")
 	services = append(services, server1)
 	services = append(services, server2)
 	services = append(services, frontend)

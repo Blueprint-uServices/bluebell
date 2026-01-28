@@ -9,12 +9,11 @@ import (
 
 func main() {
 	name := "twoserver"
-	specs.ProcessedTraceFile = "ptraces.json"
+	processedTraceFile := "ptraces.json"
 	cmdbuilder.MakeAndExecuteWithPasses(
 		name,
-		[]analysis.IRAnalysisPass{metafor.NewMetaforPass(specs.ProcessedTraceFile)},
+		[]analysis.IRAnalysisPass{metafor.NewMetaforPass(processedTraceFile)},
 		specs.Metafor,
 	)
-	
 	metafor.PrintMetaforRep()
 }

@@ -101,7 +101,7 @@ func WriteMapIntoFile(file string, data map[string]map[string]float64) error {
 	}
 	return os.WriteFile(file, b, 0644)
 }
-func processTraces(file, outputFile string) {
+func ProcessTraces(file, outputFile string) {
 	json, err := readJsonIntoTraceStruct(file)
 	if err != nil {
 		panic(err)
@@ -154,5 +154,5 @@ func main() {
 		panic(errors.New("no output file location provided"))
 	}
 
-	processTraces(*file, *outputFile)
+	ProcessTraces(*file, *outputFile)
 }

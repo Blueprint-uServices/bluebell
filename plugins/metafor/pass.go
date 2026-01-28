@@ -22,16 +22,9 @@ import (
 
 var metaforRep config.MetaforConfig
 
-type MetaforTrace struct {
-	//First string is a mapping between a [gocode.ServiceInterface.Name] for a given [MetaforClient.Wrapped] instance and its corresponding API's properties
-	//Second string is a mapping between the list of methods of a specific [MetaforClient] instance and its API description
-	Servers map[string]map[string]API `json:"servers"`
-}
-
-type API struct {
-	//The processing rate is the number of requests processed per second by an API Endpoint
-	ProcessingRate uint64 `json:"processing_rate"`
-}
+// First string is a mapping between a [gocode.ServiceInterface.Name] for a given [MetaforClient.Wrapped] instance and its corresponding API's properties
+// Second string is a mapping between the list of methods of a specific [MetaforClient] instance and its API description
+type MetaforTrace map[string]map[string]float64
 
 func ParseTrace(traceFile string) (*MetaforTrace, error) {
 	traceData := &MetaforTrace{}
@@ -119,7 +112,7 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 				})
 			}
 			methods[methodName] = config.API{
-				ProcessingRate:     p.TraceData.Servers[iface.Name][methodName].ProcessingRate,
+				ProcessingRate:     p.TraceData[iface.Name][methodName],
 				DownstreamServices: downstreamServices,
 			}
 		}
