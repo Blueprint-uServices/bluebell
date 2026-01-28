@@ -15,6 +15,6 @@ func main() {
 		[]analysis.IRAnalysisPass{metafor.NewMetaforPass(specs.ProcessedTraceFile)},
 		specs.Metafor,
 	)
-
+	
 	metafor.PrintMetaforRep()
 }

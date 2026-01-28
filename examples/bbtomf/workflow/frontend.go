@@ -6,7 +6,7 @@ import (
 )
 
 type Frontend interface {
-	Run(ctx context.Context) error
+	Foo(ctx context.Context) error
 }
 
 type ImplFrontend struct {
@@ -21,7 +21,7 @@ func NewFrontend(ctx context.Context, server1 IfaceServer1, server2 IfaceServer2
 	}, nil
 }
 
-func (s *ImplFrontend) Run(ctx context.Context) error {
+func (s *ImplFrontend) Foo(ctx context.Context) error {
 	fmt.Println("Running server1's functions")
 	err := s.server1.Insert(ctx)
 	if err != nil {

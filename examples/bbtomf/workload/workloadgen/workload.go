@@ -23,8 +23,8 @@ func NewSimpleWorkload(ctx context.Context, fe workflow.Frontend) (SimpleWorkloa
 	return &workloadGen{fe: fe}, nil
 }
 
-func (s *workloadGen) Exec(ctx context.Context) error {
-	return s.fe.Run(ctx)
+func (s *workloadGen) Run(ctx context.Context) error {
+	return s.fe.Foo(ctx)
 }
 
 func (s *workloadGen) ImplementsSimpleWorkload(context.Context) error {

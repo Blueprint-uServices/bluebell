@@ -2,7 +2,7 @@ module github.com/blueprint-uservices/bluebell/examples/bbtomf/wiring
 
 go 1.24.0
 
-require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260114123520-b0aaba3e4a68
+require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa
 
 require github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow v0.0.0
 
@@ -10,8 +10,8 @@ require github.com/blueprint-uservices/bluebell/examples/bbtomf/workload v0.0.0
 
 require (
 	github.com/blueprint-uservices/bluebell/plugins/metafor v0.0.0-00010101000000-000000000000
-	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0-00010101000000-000000000000
-	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260114123520-b0aaba3e4a68
+	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0
+	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260123095431-725863e3b8fa
 )
 
 require (

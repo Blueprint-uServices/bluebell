@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
+
 	"os"
+	"strings"
 )
 
 // JaegerResponse represents the top-level response structure
@@ -66,8 +67,20 @@ type Process struct {
 	Tags        []Tag  `json:"tags"`
 }
 
-var file = flag.String("t", "", "The location of the trace file to be processed")
+var file = flag.String("f", "", "The location of the trace file to be processed")
+var outputFile = flag.String("o", "", "The location of the trace file output")
 
+func average(nums []float64) float64 {
+	if len(nums) == 0 {
+		return 0
+	}
+
+	var sum float64
+	for _, n := range nums {
+		sum += n
+	}
+	return sum / float64(len(nums))
+}
 func readJsonIntoTraceStruct(file string) (JaegerResponse, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -80,14 +93,55 @@ func readJsonIntoTraceStruct(file string) (JaegerResponse, error) {
 	}
 	return data, nil
 }
+func WriteMapIntoFile(file string, data map[string]map[string]float64) error {
 
-func processTraces(file string) {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, b, 0644)
+}
+func processTraces(file, outputFile string) {
 	json, err := readJsonIntoTraceStruct(file)
 	if err != nil {
 		panic(err)
 	}
+	var processingRateData = make(map[string]map[string][]float64)
+	var processingRateDataProcessed = make(map[string]map[string]float64)
 	for _, trace := range json.Data {
-		fmt.Println(trace.TraceID)
+		for _, span := range trace.Spans {
+			//Should we account for the propagation delay between a client and server interface when calculating processing_rate?
+			//Strictly speaking, we're not really interested in the random and miniscule amount of time it takes for a message to be
+			//delivered from client to server
+			if strings.Contains(span.OperationName, "Client_") {
+				continue
+			}
+			//All operations should now be of the form [IfaceName]Server_[OperationName]
+			operationComponents := strings.SplitN(span.OperationName, "Server_", 2)
+			iface := operationComponents[0]
+			methodName := operationComponents[1]
+			processingRate := 1000000 / float64(span.Duration)
+			if processingRateData[iface] == nil {
+				processingRateData[iface] = make(map[string][]float64)
+			}
+			if processingRateData[iface][methodName] == nil {
+				processingRateData[iface][methodName] = []float64{}
+			}
+			processingRateData[iface][methodName] = append(processingRateData[iface][methodName], processingRate)
+		}
+	}
+	for iface, ifaceVal := range processingRateData {
+
+		for methodName, methodVal := range ifaceVal {
+			if processingRateDataProcessed[iface] == nil {
+				processingRateDataProcessed[iface] = make(map[string]float64)
+			}
+			processingRateDataProcessed[iface][methodName] = average(methodVal)
+		}
+	}
+	err = WriteMapIntoFile(outputFile, processingRateDataProcessed)
+	if err != nil {
+		panic(err)
 	}
 }
 
@@ -96,5 +150,9 @@ func main() {
 	if *file == "" {
 		panic(errors.New("no file provided"))
 	}
-	processTraces(*file)
+	if *outputFile == "" {
+		panic(errors.New("no output file location provided"))
+	}
+
+	processTraces(*file, *outputFile)
 }
