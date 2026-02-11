@@ -4,7 +4,7 @@ class Metrics:
     def __init__(self, name="") -> None:
         self.arrived = 0
         self.completed = 0
-        self.timed_out = 0
+        self.failed = 0
         self.name = name
 
         self.service_times = []
@@ -14,7 +14,7 @@ class Metrics:
         print(f"\n=== Results {self.name}===")
         print(f"Arrived: {self.arrived}")
         print(f"Completed: {self.completed}")
-        print(f"Timed out: {self.timed_out}")
+        print(f"Failed: {self.failed}")
 
         if self.completed > 0:
             print(f"\nLatency (mean): {statistics.mean(self.latencies):.3f}")
