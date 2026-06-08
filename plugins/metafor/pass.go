@@ -45,11 +45,12 @@ type MetaforPass struct {
 
 // Instantiate a new MetaforPass
 // Panics if trace file does not exist
-func NewMetaforPass(traceFile string) analysis.IRAnalysisPass {
+func NewMetaforPass(traceFile string, src config.Source) analysis.IRAnalysisPass {
 	traceData, err := ParseTrace(traceFile)
 	if err != nil {
 		return &MetaforPass{}
 	}
+	metaforRep.Source = src
 	return &MetaforPass{TraceData: *traceData}
 }
 
@@ -121,13 +122,13 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 			APIs:       methods,
 			ThreadPool: workerpool,
 			QueueSize:  qsize,
+			OrbitSize:  qsize / 2,
 		})
 	}
 
 	// Add the newly built metaforspec node to the application's children
 	metaforspec_node := newMetaforSpecNode(&metaforRep, app.ApplicationName)
 	app.Children = append(app.Children, metaforspec_node)
-
 	return true, nil
 }
 

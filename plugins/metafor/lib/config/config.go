@@ -6,13 +6,24 @@ import (
 )
 
 type MetaforConfig struct {
+	Source  Source   `json:"source"`
 	Servers []Server `json:"servers"`
+}
+
+type Source struct {
+	Name        string `json:"name"`
+	Target      string `json:"target"`
+	API         string `json:"api"`
+	ArrivalRate uint   `json:"arrival_rate"`
+	Timeout     uint   `json:"timeout"`
+	Retry       int    `json:"retry"`
 }
 
 type Server struct {
 	Name       string         `json:"name"`
 	ThreadPool uint           `json:"threadpool"`
 	QueueSize  uint           `json:"qsize"`
+	OrbitSize  uint           `json:"orbit_size"`
 	APIs       map[string]API `json:"apis"`
 }
 

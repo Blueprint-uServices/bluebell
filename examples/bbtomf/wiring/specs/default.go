@@ -39,10 +39,10 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 		return linuxcontainer.Deploy(spec, service_name)
 	}
 
-	server2 := bworkflow.Service[workflow.IfaceServer2](spec, "server2")
+	// server2 := bworkflow.Service[workflow.IfaceServer2](spec, "server2")
 
 	server1 := bworkflow.Service[workflow.IfaceServer1](spec, "server1", "server2")
-	services := []string{server1, server2}
+	services := []string{server1}
 	for _, service := range services {
 		apply_defaults(spec, service,
 			8,

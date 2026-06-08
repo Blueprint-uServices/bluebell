@@ -3,7 +3,9 @@ examples/dsl150/workflow/
 examples/dsl150/wiring/build/
 .vscode
 examples/bbtomf/wiring/build/
+examples/bbtomf/wiring/build_twoserver/
 examples/bbtomf/wiring/traces.json
 bluebell.code-workspace
 examples/bbtomf/wiring/ptraces.json
 examples/bbtomf/wiring/traces_frontend.json
+examples/bbtomf/wiring/proc.txt

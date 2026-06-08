@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-
+	"math"
 	"os"
 	"strings"
 )
@@ -70,17 +70,12 @@ type Process struct {
 var file = flag.String("f", "", "The location of the trace file to be processed")
 var outputFile = flag.String("o", "", "The location of the trace file output")
 
-func average(nums []float64) float64 {
-	if len(nums) == 0 {
-		return 0
-	}
-
-	var sum float64
-	for _, n := range nums {
-		sum += n
-	}
-	return sum / float64(len(nums))
+type OperationStats struct {
+	count   int
+	minTime int64
+	maxTime int64
 }
+
 func readJsonIntoTraceStruct(file string) (JaegerResponse, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -93,52 +88,87 @@ func readJsonIntoTraceStruct(file string) (JaegerResponse, error) {
 	}
 	return data, nil
 }
-func WriteMapIntoFile(file string, data map[string]map[string]float64) error {
 
+func WriteMapIntoFile(file string, data map[string]map[string]float64) error {
 	b, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(file, b, 0644)
 }
+
 func ProcessTraces(file, outputFile string) {
 	json, err := readJsonIntoTraceStruct(file)
 	if err != nil {
 		panic(err)
 	}
-	var processingRateData = make(map[string]map[string][]float64)
+
+	// Track operation statistics
+	var operationStats = make(map[string]map[string]*OperationStats)
 	var processingRateDataProcessed = make(map[string]map[string]float64)
+
 	for _, trace := range json.Data {
 		for _, span := range trace.Spans {
-			//Should we account for the propagation delay between a client and server interface when calculating processing_rate?
-			//Strictly speaking, we're not really interested in the random and miniscule amount of time it takes for a message to be
-			//delivered from client to server
+			// Skip client-side spans
 			if strings.Contains(span.OperationName, "Client_") {
 				continue
 			}
-			//All operations should now be of the form [IfaceName]Server_[OperationName]
+
+			// All operations should now be of the form [IfaceName]Server_[OperationName]
 			operationComponents := strings.SplitN(span.OperationName, "Server_", 2)
+			if len(operationComponents) != 2 {
+				continue
+			}
+
 			iface := operationComponents[0]
 			methodName := operationComponents[1]
-			processingRate := 1000000 / float64(span.Duration)
-			if processingRateData[iface] == nil {
-				processingRateData[iface] = make(map[string][]float64)
+
+			// Initialize nested maps if needed
+			if operationStats[iface] == nil {
+				operationStats[iface] = make(map[string]*OperationStats)
 			}
-			if processingRateData[iface][methodName] == nil {
-				processingRateData[iface][methodName] = []float64{}
+			if operationStats[iface][methodName] == nil {
+				operationStats[iface][methodName] = &OperationStats{
+					minTime: math.MaxInt64,
+					maxTime: 0,
+				}
 			}
-			processingRateData[iface][methodName] = append(processingRateData[iface][methodName], processingRate)
+
+			stats := operationStats[iface][methodName]
+			stats.count++
+
+			// Track the time range
+			endTime := span.StartTime + span.Duration
+			if span.StartTime < stats.minTime {
+				stats.minTime = span.StartTime
+			}
+			if endTime > stats.maxTime {
+				stats.maxTime = endTime
+			}
 		}
 	}
-	for iface, ifaceVal := range processingRateData {
 
-		for methodName, methodVal := range ifaceVal {
+	// Calculate processing rates (requests per second)
+	for iface, ifaceVal := range operationStats {
+		for methodName, stats := range ifaceVal {
 			if processingRateDataProcessed[iface] == nil {
 				processingRateDataProcessed[iface] = make(map[string]float64)
 			}
-			processingRateDataProcessed[iface][methodName] = average(methodVal)
+
+			// Calculate total time span in microseconds
+			timeSpanMicros := float64(stats.maxTime - stats.minTime)
+
+			// Convert to seconds and calculate rate
+			if timeSpanMicros > 0 {
+				timeSpanSeconds := timeSpanMicros / 1000000.0
+				processingRateDataProcessed[iface][methodName] = float64(stats.count) / timeSpanSeconds
+			} else {
+				// If all requests happened at the same time, use a default
+				processingRateDataProcessed[iface][methodName] = float64(stats.count)
+			}
 		}
 	}
+
 	err = WriteMapIntoFile(outputFile, processingRateDataProcessed)
 	if err != nil {
 		panic(err)
