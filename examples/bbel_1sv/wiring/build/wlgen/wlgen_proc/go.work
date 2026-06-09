@@ -1,0 +1,8 @@
+go 1.24.0
+
+use (
+	./wlgen_proc
+	./workflow
+	./workload
+	
+)
