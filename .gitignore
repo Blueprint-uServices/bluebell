@@ -9,3 +9,4 @@ bluebell.code-workspace
 examples/bbtomf/wiring/ptraces.json
 examples/bbtomf/wiring/traces_frontend.json
 examples/bbtomf/wiring/proc.txt
+examples/bbtomf/wiring/.venv/

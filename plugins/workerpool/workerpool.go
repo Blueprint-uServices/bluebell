@@ -164,7 +164,7 @@ func generateServerInstrumentHandler(builder golang.ModuleBuilder, wrapped *goco
 		QueueSize:   queueSize,
 	}
 
-	server.Imports.AddPackages("context", "log", "fmt", "errors")
+	server.Imports.AddPackages("context", "log", "fmt", "errors", "time")
 
 	slog.Info(fmt.Sprintf("Generating %v/%v", server.Package.PackageName, wrapped.BaseName+"_WorkerPoolServerWrapper"))
 	outputFile := filepath.Join(server.Package.Path, wrapped.BaseName+"_WorkerPoolServerWrapper.go")
@@ -183,9 +183,27 @@ type Job struct {
 	Done            chan struct{} 
 }
 
+func logQsize(Q chan Job){
+	ticker := time.NewTicker(10 * time.Millisecond)
+ 	defer ticker.Stop()
+
+    start := time.Now()
+	for{
+		select{
+				case <-ticker.C:
+					log.Printf("LOG: elapsed=%v queue_size=%d",
+					time.Since(start).Seconds(),
+					len(Q),
+            )
+			}
+		}
+}
+
 func StartWorkerPool(workerCount, queueSize int) chan Job {
 	jobQueue := make(chan Job, queueSize)
-
+	
+	go logQsize(jobQueue)
+	
 	for i := 1; i <= workerCount; i++ {
 		go func(id int, jobs <-chan Job) { //Read-only channel using <-chan Job instead of chan Job
 			for job := range jobs {
@@ -218,7 +236,6 @@ func New_{{.Name}}(ctx context.Context, service {{.Imports.NameOf .Service.UserT
 {{$receiver := .Name -}}
 {{ range $_, $f := .Service.Methods }}
 func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}) ({{RetTypes $f "error"}}) {
-	log.Println("Processing {{$f.Name}}")
 
 	done := make(chan struct{})
 	job := Job{Method: handler.Service.{{$f.Name}}, Context:{{ArgVars $f "ctx"}}, Done:done}
