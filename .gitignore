@@ -10,3 +10,5 @@ examples/bbtomf/wiring/ptraces.json
 examples/bbtomf/wiring/traces_frontend.json
 examples/bbtomf/wiring/proc.txt
 examples/bbtomf/wiring/.venv/
+examples/metastability_analysis/bbel_1sv/.venv/
+examples/metastability_analysis/bbel_1sv/wiring/build/
