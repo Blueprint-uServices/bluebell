@@ -1,4 +1,4 @@
-module github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow
+module github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow
 
 go 1.21
 

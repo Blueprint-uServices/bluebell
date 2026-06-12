@@ -1,11 +1,11 @@
-module github.com/blueprint-uservices/bluebell/examples/bbtomf/workload
+module github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workload
 
 
 go 1.21
 
-replace github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow => ../workflow
+replace github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow => ../workflow
 
-require github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow v0.0.0
+require github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow v0.0.0
 
 require github.com/blueprint-uservices/blueprint/runtime v0.0.0-20240619221802-d064c5861c1e // indirect
 

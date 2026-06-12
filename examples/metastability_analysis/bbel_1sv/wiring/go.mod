@@ -1,12 +1,12 @@
-module github.com/blueprint-uservices/bluebell/examples/bbtomf/wiring
+module github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/wiring
 
 go 1.24.0
 
 require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa
 
-require github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow v0.0.0
+require github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow v0.0.0
 
-require github.com/blueprint-uservices/bluebell/examples/bbtomf/workload v0.0.0
+require github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workload v0.0.0
 
 require (
 	github.com/blueprint-uservices/bluebell/plugins/metafor v0.0.0-00010101000000-000000000000
@@ -41,6 +41,6 @@ replace github.com/blueprint-uservices/bluebell/plugins/metafor => ../../../../p
 
 replace github.com/blueprint-uservices/bluebell/plugins/workerpool => ../../../../plugins/workerpool
 
-replace github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow => ../workflow
+replace github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow => ../workflow
 
-replace github.com/blueprint-uservices/bluebell/examples/bbtomf/workload => ../workload
+replace github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workload => ../workload

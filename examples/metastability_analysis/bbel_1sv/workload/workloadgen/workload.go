@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"log"
+	"math/rand"
 	"os"
 	"sync"
 	"time"
 
-	"github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow"
+	"github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow"
 )
 
 var requestRate = flag.Int("rr", 20, "number of requests to send per second")
@@ -88,54 +88,44 @@ type workloadGen struct {
 
 func NewSimpleWorkload(ctx context.Context, s1 workflow.IfaceServer1) (SimpleWorkload, error) {
 	return &workloadGen{
-		server1: s1,
+		server1:     s1,
 		requestRate: *requestRate,
 	}, nil
 }
 func (s *workloadGen) Run(ctx context.Context) error {
 	workloadStart := time.Now()
+
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+
 	for {
-		secondStart := time.Now()
+		// Exponential inter-arrival time
+		wait := time.Duration(
+			rng.ExpFloat64() * float64(time.Second) / float64(s.requestRate),
+		)
 
-		for i := 0; i < s.requestRate; i++ {
-			target := secondStart.Add(
-				time.Duration(i) * time.Second / time.Duration(s.requestRate),
-			)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
 
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(time.Until(target)):
-				go func() {
-					reqStart := time.Now()
+		case <-time.After(wait):
+			go func() {
+				reqStart := time.Now()
 
-					err := s.Foo(ctx)
+				err := s.Foo(ctx)
 
-					latencyMs := time.Since(reqStart).Seconds() * 1000
-
-					log.Printf(
-						"LATENCY: elapsed=%.3f latency_ms=%.3f success=%t",
-						time.Since(workloadStart).Seconds(),
-						latencyMs,
-						err == nil,
-					)
-
-					if err != nil {
-						fmt.Printf("request failed: %v\n", err)
-					}
-				}()
-			}
+				log.Printf(
+					"LATENCY: elapsed=%.3f latency_ms=%d success=%t",
+					time.Since(workloadStart).Seconds(),
+					time.Since(reqStart).Milliseconds(),
+					(err == nil),
+				)
+			}()
 		}
 	}
 }
 
 func (s *workloadGen) Foo(ctx context.Context) error {
-	// Server1 operations
-	err := s.server1.Insert(ctx)
-	if err != nil {
-		fmt.Println("Failed to insert")
-	}
-	return nil
+	return s.server1.Insert(ctx)
 }
 
 func (s *workloadGen) ImplementsSimpleWorkload(context.Context) error {

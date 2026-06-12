@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow"
-	"github.com/blueprint-uservices/bluebell/examples/bbtomf/workload/workloadgen"
+	"github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow"
+	"github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workload/workloadgen"
 	"github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
@@ -25,7 +25,7 @@ var (
 	procNamesFile = flag.String("proc-file", "proc.txt", "File to write process names to")
 	flagThreads   = flag.Uint("threads", 1, "Worker pool thread count per service")
 	flagQueue     = flag.Uint("queue", 100, "Worker pool queue size per service")
-	flagRetries   = flag.Int("retries", 0, "Max retry attempts per RPC call")
+	flagRetries   = flag.Int("retries", 1, "Max retry attempts per RPC call")
 	flagTimeout   = flag.Int("timeout", 1, "Per-call timeout in seconds")
 )
 

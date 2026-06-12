@@ -3,7 +3,7 @@ package specs
 import (
 	"fmt"
 
-	"github.com/blueprint-uservices/bluebell/examples/bbtomf/workflow"
+	"github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow"
 	"github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
