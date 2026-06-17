@@ -13,7 +13,7 @@ TIMEOUT_LIST="${TIMEOUT_LIST:-2}"
 KS_THRESHOLD=0.4
 THREADS="${THREADS:-1}"
 BASELINE_WARMUP="${BASELINE_WARMUP:-60}"
-BASELINE_TAIL="${BASELINE_TAIL:-50}"
+BASELINE_TAIL="${BASELINE_TAIL:-60}"
 
 LOGS_DIR="${LOGS_DIR:-sweep_logs}"
 # ─────────────────────────────────────────────────────────────────────────────
@@ -21,7 +21,7 @@ LOGS_DIR="${LOGS_DIR:-sweep_logs}"
 # BASE_DIR is the directory we land in after the first cd ..
 cd ..
 BASE_DIR="$(pwd)"
-ANALYSIS_SCRIPT="/home/zawyar/bluebell/examples/metastability_analysis/bbel_1sv/wiring/scripts/analyse_sweep.py"
+ANALYSIS_SCRIPT="/home/zawyar/bluebell/examples/metastability_analysis/bbel_2sv/wiring/scripts/analyse_sweep.py"
 VENV_PYTHON="$BASE_DIR/.venv/bin/python3"
 
 python3 -m venv .venv
@@ -55,7 +55,7 @@ for TIMEOUT in $TIMEOUT_LIST; do
     for SPIKE_RPS in $SPIKE_RPS_LIST; do
     for FD in $FAULT_DURATIONS; do
         docker rm $(docker stop $(docker ps -aq)) 2>/dev/null || true
-        docker compose -f "$BASE_DIR/$OUTPUT_DIR/docker/docker-compose.yml" up --build -d
+        docker compose -f "$BASE_DIR/$OUTPUT_DIR/docker/docker-compose.yml" up -d
         sleep 5
 
         set -a; . "$BASE_DIR/$OUTPUT_DIR/.local.env"; set +a
@@ -79,10 +79,10 @@ for TIMEOUT in $TIMEOUT_LIST; do
 
         sleep "$BASELINE_TAIL"
         kill "$PID1" 2>/dev/null || true
-
-        docker logs docker-server2_ctr-1 2>&1 \
-            | grep LOG > "$RUN_DIR/queue.log" || true
-        
+        for ctr in $(docker ps --format '{{.Names}}' | grep 'server'); do
+            docker logs "$ctr" 2>&1 \
+                | grep LOG > "$RUN_DIR/queue_${ctr}.log" || true
+        done
         cat > "$RUN_DIR/meta.env" <<EOF
 RHO=$BASELINE_RPS
 SPIKE_RPS=$SPIKE_RPS

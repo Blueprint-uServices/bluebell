@@ -15,3 +15,6 @@ examples/metastability_analysis/bbel_1sv/wiring/build/
 examples/metastability_analysis/bbel_1sv/wiring/.venv/
 examples/metastability_analysis/bbel_2sv/wiring/.venv/
 examples/metastability_analysis/bbel_2sv/wiring/build/
+examples/metastability_analysis/bbel_2sv/wiring/processed_sweeps/
+examples/metastability_analysis/bbel_2sv/wiring/sweep_logs/
+
