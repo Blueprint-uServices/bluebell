@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Retry Queue Simulator</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}
+h1{font-size:18px;font-weight:500;margin-bottom:1.5rem}
+h2{font-size:12px;font-weight:600;color:#888;margin:1.2rem 0 0.5rem;text-transform:uppercase;letter-spacing:.05em}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 22px;margin-bottom:0.8rem;align-items:flex-end}
+.ctrl label{font-size:13px;color:#555;display:flex;flex-direction:column;gap:3px}
+.ctrl span{font-size:13px;font-weight:600;color:#111;min-width:36px}
+.ctrl input[type=range]{width:110px}
+.ctrl input[type=number]{width:60px;font-size:13px;padding:2px 4px;border:1px solid #ccc;border-radius:4px;color:#111;background:#fff}
+.windows{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:1.5rem}
+.win-card{border:1px solid #e0e0e0;border-radius:8px;padding:10px 14px}
+.win-card h3{font-size:12px;font-weight:600;margin:0 0 8px;color:#888}
+.win-card label{font-size:12px;color:#555;display:flex;flex-direction:column;gap:3px;margin-bottom:6px}
+.win-card input[type=number]{width:70px;font-size:12px;padding:2px 4px;border:1px solid #ccc;border-radius:4px;color:#111;background:#fff}
+.win-card.w0{border-top:3px solid #3B6D11}
+.win-card.w1{border-top:3px solid #854F0B}
+.win-card.w2{border-top:3px solid #185FA5}
+.win-badge{display:inline-block;font-size:10px;font-weight:700;border-radius:3px;padding:1px 5px;margin-right:4px;vertical-align:middle}
+.wb0{background:#eaf3de;color:#3B6D11}
+.wb1{background:#faeeda;color:#854F0B}
+.wb2{background:#e6f1fb;color:#185FA5}
+/* table */
+.tbl-wrap{overflow:auto;max-height:520px;border:1px solid #e0e0e0;border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:12px;font-family:ui-monospace,monospace}
+thead tr{position:sticky;top:0;background:#f8f8f8;z-index:2}
+th{text-align:right;padding:5px 9px;font-weight:600;font-size:11px;color:#555;border-bottom:1px solid #e0e0e0;white-space:nowrap}
+th:first-child,th.t-win{text-align:left}
+td{text-align:right;padding:4px 9px;border-bottom:1px solid #f4f4f4;color:#111}
+td:first-child{text-align:left;color:#888;font-family:system-ui,sans-serif;font-size:11px;white-space:nowrap}
+td.t-win{font-size:10px;padding:4px 6px;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tr.win-boundary td{border-top:2px solid #bbb}
+.zero{color:#ddd!important}
+.avg-col{font-style:italic}
+/* summary cards */
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:1.5rem}
+.scard{background:#f8f8f8;border-radius:6px;padding:10px 14px}
+.scard .slabel{font-size:11px;color:#888;margin-bottom:4px}
+.scard .sval{font-size:20px;font-weight:600;color:#111}
+.scard .ssub{font-size:11px;color:#aaa;margin-top:2px}
+.disc{font-size:12px;color:#666;margin-top:1rem;line-height:1.7;border-top:1px solid #f0f0f0;padding-top:0.8rem}
+@media(prefers-color-scheme:dark){
+  body{background:#1a1a1a;color:#e8e8e8}
+  h2{color:#777}
+  .ctrl label,.win-card label{color:#aaa}
+  .ctrl span,.win-card h3{color:#e8e8e8}
+  .ctrl input[type=number],.win-card input[type=number]{background:#2a2a2a;border-color:#444;color:#e8e8e8}
+  .win-card{border-color:#333}
+  .windows .win-card h3{color:#777}
+  thead tr{background:#242424}
+  th{color:#aaa;border-color:#333}
+  td{border-color:#252525;color:#e8e8e8}
+  td:first-child{color:#777}
+  tr.win-boundary td{border-top-color:#555}
+  .zero{color:#383838!important}
+  .tbl-wrap{border-color:#333}
+  .scard{background:#242424}
+  .scard .slabel{color:#777}
+  .scard .sval{color:#e8e8e8}
+  .scard .ssub{color:#666}
+  .disc{color:#888;border-color:#333}
+  .wb0{background:#173404;color:#97C459}
+  .wb1{background:#412402;color:#EF9F27}
+  .wb2{background:#042C53;color:#85B7EB}
+}
+</style>
+</head>
+<body>
+<h1>Retry queue simulator</h1>
+
+<h2>Server &amp; queue settings</h2>
+<div class="ctrl">
+  <label>Orders (queues)
+    <input type="range" min="2" max="5" value="3" id="nOrders" step="1">
+    <span id="nOrdersVal">3</span>
+  </label>
+  <label>Server rate N
+    <input type="range" min="1" max="50" value="5" id="N" step="1">
+    <span id="NVal">5</span>
+  </label>
+  <label>Higher-order p(success)
+    <input type="range" min="0" max="100" value="30" id="pSuccess" step="1">
+    <span id="pSuccessVal">30%</span>
+  </label>
+  <label>Steps T
+    <input type="number" min="1" max="1000" value="20" id="T" step="1">
+  </label>
+  <label>Random seed
+    <input type="range" min="0" max="99" value="0" id="seed" step="1">
+    <span id="seedVal">0</span>
+  </label>
+</div>
+
+<h2>Arrival windows (non-overlapping, first match wins)</h2>
+<div class="windows">
+  <div class="win-card w0">
+    <h3>Window A &nbsp;<span class="win-badge wb0" id="badgeA">t 0–6</span></h3>
+    <label>Start t <input type="number" min="0" max="999" value="0"  id="wA_start"></label>
+    <label>End t (incl.) <input type="number" min="0" max="1000" value="6"  id="wA_end"></label>
+    <label>λ <input type="number" min="0" max="500" value="4"  id="wA_lam"></label>
+  </div>
+  <div class="win-card w1">
+    <h3>Window B &nbsp;<span class="win-badge wb1" id="badgeB">t 7–14</span></h3>
+    <label>Start t <input type="number" min="0" max="999" value="7"  id="wB_start"></label>
+    <label>End t (incl.) <input type="number" min="0" max="1000" value="14" id="wB_end"></label>
+    <label>λ <input type="number" min="0" max="500" value="12" id="wB_lam"></label>
+  </div>
+  <div class="win-card w2">
+    <h3>Window C &nbsp;<span class="win-badge wb2" id="badgeC">t 15–∞</span></h3>
+    <label>Start t <input type="number" min="0" max="999" value="15" id="wC_start"></label>
+    <label>End t (incl.) <input type="number" min="0" max="1000" value="1000" id="wC_end"></label>
+    <label>λ <input type="number" min="0" max="500" value="3"  id="wC_lam"></label>
+  </div>
+</div>
+
+<div class="summary" id="summary"></div>
+<div class="tbl-wrap"><div id="tableWrap"></div></div>
+<p class="disc" id="legend"></p>
+
+<script>
+function seededRng(seed){
+  let s=seed+1;
+  return ()=>{s=(s*1664525+1013904223)&0xffffffff;return(s>>>0)/0xffffffff};
+}
+
+function lambdaAt(t,windows){
+  for(const w of windows) if(t>=w.start&&t<=w.end) return w.lambda;
+  return 0;
+}
+function windowIndexAt(t,windows){
+  for(let i=0;i<windows.length;i++) if(t>=windows[i].start&&t<=windows[i].end) return i;
+  return -1;
+}
+
+function simulate({nOrders,N,windows,pSuccess,seed,T}){
+  const rng=seededRng(seed);
+  const rows=[];
+  const queues=Array.from({length:nOrders},()=>0);
+  // weighted sum for average order tracking
+  let totalRequests=0, weightedOrderSum=0;
+
+  for(let t=0;t<T;t++){
+    // snapshot before this tick's arrivals
+    const lam=lambdaAt(t,windows);
+    const winIdx=windowIndexAt(t,windows);
+
+    // compute avg order from current queue state
+    let qTotal=queues.reduce((a,b)=>a+b,0);
+    let wSum=queues.reduce((s,v,i)=>s+v*i,0);
+    const avgOrder=qTotal>0?(wSum/qTotal):0;
+
+    rows.push({t,queues:[...queues],winIdx,lambda:lam,avgOrder});
+
+    // 1. arrivals
+    queues[0]+=lam;
+    totalRequests+=lam;
+    weightedOrderSum+=lam*0; // new arrivals are order 0
+
+    // 2. higher-order service
+    let budget=N;
+    for(let o=nOrders-1;o>=1&&budget>0;o--){
+      if(queues[o]===0) continue;
+      const attempt=Math.min(queues[o],budget);
+      let successes=0;
+      for(let r=0;r<attempt;r++) if(rng()<pSuccess) successes++;
+      const fails=attempt-successes;
+      queues[o]-=successes;
+      budget-=successes;
+      queues[o]-=fails;
+      if(o<nOrders-1) queues[o+1]+=fails;
+    }
+
+    // 3. F0 service
+    const f0serve=Math.min(queues[0],budget);
+    queues[0]=Math.max(0,queues[0]-f0serve);
+
+    // 4. overflow promotion
+    const overflow=Math.max(0,queues[0]-N);
+    if(overflow>0){queues[1]+=overflow;queues[0]-=overflow;}
+  }
+
+  // final snapshot
+  const lam=lambdaAt(T,windows);
+  const winIdx=windowIndexAt(T,windows);
+  let qTotal=queues.reduce((a,b)=>a+b,0);
+  let wSum=queues.reduce((s,v,i)=>s+v*i,0);
+  rows.push({t:T,queues:[...queues],winIdx,lambda:lam,avgOrder:qTotal>0?wSum/qTotal:0});
+  return rows;
+}
+
+const Q_COLORS=['#185FA5','#3B6D11','#854F0B','#A32D2D','#533AB7'];
+const WIN_COLORS=['#3B6D11','#854F0B','#185FA5'];
+const WIN_BADGE_CLS=['wb0','wb1','wb2'];
+const WIN_LABELS=['A','B','C'];
+function colFor(o){return Q_COLORS[Math.min(o,Q_COLORS.length-1)];}
+
+function getWindows(){
+  return[
+    {start:+document.getElementById('wA_start').value,end:+document.getElementById('wA_end').value,lambda:+document.getElementById('wA_lam').value},
+    {start:+document.getElementById('wB_start').value,end:+document.getElementById('wB_end').value,lambda:+document.getElementById('wB_lam').value},
+    {start:+document.getElementById('wC_start').value,end:+document.getElementById('wC_end').value,lambda:+document.getElementById('wC_lam').value},
+  ];
+}
+
+function render(){
+  const nOrders =+document.getElementById('nOrders').value;
+  const N       =+document.getElementById('N').value;
+  const pSuccess=+document.getElementById('pSuccess').value/100;
+  const seed    =+document.getElementById('seed').value;
+  const T       =Math.min(1000,Math.max(1,+document.getElementById('T').value||20));
+  const windows =getWindows();
+
+  document.getElementById('nOrdersVal').textContent=nOrders;
+  document.getElementById('NVal').textContent=N;
+  document.getElementById('pSuccessVal').textContent=document.getElementById('pSuccess').value+'%';
+  document.getElementById('seedVal').textContent=seed;
+
+  // update badges
+  const labels=['A','B','C'];
+  [['wA','badgeA'],['wB','badgeB'],['wC','badgeC']].forEach(([p,bid],i)=>{
+    const w=windows[i];
+    document.getElementById(bid).textContent=`t ${w.start}–${w.end>=1000?'∞':w.end}`;
+  });
+
+  const rows=simulate({nOrders,N,windows,pSuccess,seed,T});
+
+  // summary stats from last row
+  const last=rows[rows.length-1];
+  const totalQ=last.queues.reduce((a,b)=>a+b,0);
+  const maxAvgOrder=Math.max(...rows.map(r=>r.avgOrder));
+  const peakQ=Math.max(...rows.map(r=>r.queues.reduce((a,b)=>a+b,0)));
+  const finalAvg=last.avgOrder;
+
+  // peak per queue
+  const peakPerQ=Array.from({length:nOrders},(_,o)=>Math.max(...rows.map(r=>r.queues[o])));
+
+  document.getElementById('summary').innerHTML=`
+    <div class="scard"><div class="slabel">total queued (t=${T})</div><div class="sval">${totalQ}</div></div>
+    <div class="scard"><div class="slabel">peak total queue</div><div class="sval">${peakQ}</div></div>
+    <div class="scard"><div class="slabel">avg order (t=${T})</div><div class="sval">${finalAvg.toFixed(2)}</div><div class="ssub">0 = all F0, ${(nOrders-1).toFixed(0)} = all F${nOrders-1}</div></div>
+    <div class="scard"><div class="slabel">peak avg order</div><div class="sval">${maxAvgOrder.toFixed(2)}</div></div>
+    ${peakPerQ.map((v,o)=>`<div class="scard"><div class="slabel">peak F${o}</div><div class="sval" style="color:${colFor(o)}">${v}</div></div>`).join('')}
+  `;
+
+  // table — for large T, show every row but virtualise nothing (browser handles 1000 rows fine)
+  let head='<thead><tr><th>t</th><th class="t-win">win</th><th>λ</th>';
+  for(let o=0;o<nOrders;o++) head+=`<th style="color:${colFor(o)}">F${o}</th>`;
+  head+=`<th class="avg-col" style="color:#888">avg order</th></tr></thead>`;
+
+  let body='<tbody>';
+  let prevWin=-2;
+  for(const {t,queues,winIdx,lambda,avgOrder} of rows){
+    const boundary=(winIdx!==prevWin&&prevWin!==-2)?' win-boundary':'';
+    prevWin=winIdx;
+    const winLabel=winIdx>=0?`<span class="win-badge ${WIN_BADGE_CLS[winIdx]}">${WIN_LABELS[winIdx]}</span>`:`<span style="color:#ccc">—</span>`;
+    const lamColor=winIdx>=0?WIN_COLORS[winIdx]:'#ccc';
+    body+=`<tr class="${boundary}"><td>t=${t}</td><td class="t-win">${winLabel}</td><td style="color:${lamColor}">${lambda}</td>`;
+    for(let o=0;o<nOrders;o++){
+      const v=queues[o];
+      body+=`<td class="${v===0?'zero':''}" style="${v>0?'color:'+colFor(o):''}">${v}</td>`;
+    }
+    // avg order: colour from green (low) → red (high) based on fraction of max order
+    const frac=avgOrder/(nOrders-1);
+    const r=Math.round(frac*180);
+    const g=Math.round((1-frac)*130+40);
+    body+=`<td class="avg-col" style="color:rgb(${r},${g},60)">${avgOrder.toFixed(2)}</td>`;
+    body+='</tr>';
+  }
+  body+='</tbody>';
+
+  document.getElementById('tableWrap').innerHTML=`<table>${head}${body}</table>`;
+
+  const wDesc=windows.map((w,i)=>`<span class="win-badge ${WIN_BADGE_CLS[i]}">${WIN_LABELS[i]}</span> t ${w.start}–${w.end>=1000?'∞':w.end}: λ=${w.lambda}`).join('  ');
+  document.getElementById('legend').innerHTML=
+    `Arrival windows: ${wDesc}. Server rate N=${N}. Higher-order p(success)=${Math.round(pSuccess*100)}%. `+
+    `<strong>Avg order</strong> = weighted mean queue order of all waiting requests at snapshot time (0 = entirely F0, ${nOrders-1} = entirely F${nOrders-1}). `+
+    `Double border = window transition.`;
+}
+
+const allIds=['nOrders','N','pSuccess','seed','T',
+  'wA_start','wA_end','wA_lam','wB_start','wB_end','wB_lam','wC_start','wC_end','wC_lam'];
+allIds.forEach(id=>document.getElementById(id).addEventListener('input',render));
+render();
+</script>
+</body>
+</html>

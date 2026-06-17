@@ -6,9 +6,14 @@ queue and latency percentile plots, and plot aggregate results.
 Usage:
     python3 scripts/analyse_sweep.py --logs sweep_logs [--ks-threshold 0.1]
 
+Queue logs are discovered by globbing for queue*.log inside each run directory.
+Each file is treated as an independent server: KS statistics and classification
+are computed separately, and a distinct set of plots is produced for every
+(run, server) pair.
+
 Classification logic (based on the last 3 time windows of the load period):
-    • Overloaded : any window has failure rate > 10 % AND KS < threshold.
-    • Stable     : failure rate 0 % AND all KS < threshold,
+    • Overloaded : any window has failure rate > 10 % AND KS < threshold.
+    • Stable     : failure rate 0 % AND all KS < threshold,
                    OR failure rate decreasing AND all KS ≤ threshold.
     • Recovering : failure rate decreasing AND all KS > threshold.
     • Metastable : failure rate not decreasing AND all KS > threshold.
@@ -90,19 +95,29 @@ def parse_queue_log(path: Path):
     """Extract (elapsed, queue_size) pairs."""
     times, depths = [], []
     pat = re.compile(r"elapsed=([\d.]+)\s+queue_size=(\d+)")
-    mxx=0
     try:
         with open(path) as f:
             for line in f:
                 m = pat.search(line)
                 if m:
-                    
                     times.append(float(m.group(1)))
-                    mxx=max(float(m.group(1)),mxx)
                     depths.append(int(m.group(2)))
     except FileNotFoundError:
         pass
     return np.array(times), np.array(depths)
+
+
+def discover_queue_logs(run_dir: Path) -> list[Path]:
+    """
+    Return all queue log files in *run_dir*, sorted by name.
+
+    Naming conventions supported (in priority order):
+      queue_0.log, queue_1.log, …   (indexed)
+      queue.log                     (legacy single-queue)
+    Any file whose name matches queue*.log is included.
+    """
+    candidates = sorted(run_dir.glob("queue*.log"))
+    return candidates if candidates else []
 
 
 def load_meta(meta_path: Path) -> dict:
@@ -117,16 +132,31 @@ def load_meta(meta_path: Path) -> dict:
 
 
 # ── Per-run plotting ──────────────────────────────────────────────────────────
-def plot_queue_vs_time(run_dir: Path, times: np.ndarray, sizes: np.ndarray):
+def plot_queue_vs_time(
+    run_dir: Path,
+    times: np.ndarray,
+    sizes: np.ndarray,
+    server_tag: str = "",
+):
+    """Save a queue-size-over-time plot.
+
+    *server_tag* is appended to the filename and title so that plots from
+    different queue files in the same run directory do not overwrite each
+    other.  An empty string reproduces the legacy single-queue behaviour.
+    """
     if len(times) == 0:
         return
+    suffix = f"_{server_tag}" if server_tag else ""
     plt.figure(figsize=(10, 6))
     plt.plot(times, sizes)
     plt.xlabel("Elapsed Time (s)")
     plt.ylabel("Queue Size")
-    plt.title("Queue Size vs Time")
+    title = "Queue Size vs Time"
+    if server_tag:
+        title += f"  [{server_tag}]"
+    plt.title(title)
     plt.grid(True)
-    plt.savefig(run_dir / "queue_vs_time.png", bbox_inches="tight", dpi=150)
+    plt.savefig(run_dir / f"queue_vs_time{suffix}.png", bbox_inches="tight", dpi=150)
     plt.close()
 
 
@@ -134,7 +164,15 @@ def plot_latency_percentiles_vs_time(
     run_dir: Path,
     lat_data: list,
     load_offset_s: float = 0.0,
+    server_tag: str = "",
 ):
+    """Rolling latency-percentile + failure-rate plot.
+
+    *server_tag* disambiguates output files when multiple queue logs are
+    present.  Latency data are the same for every server in a run (they come
+    from the shared wlgen logs), so the tag is used only for the filename and
+    title.
+    """
     if not lat_data:
         return
 
@@ -179,9 +217,12 @@ def plot_latency_percentiles_vs_time(
             label="failed",
         )
     ax_lat.set_ylabel("Latency (ms)")
-    ax_lat.set_title(f"Rolling Latency Percentiles (window={WINDOW})")
+    title = f"Rolling Latency Percentiles (window={WINDOW})"
+    if server_tag:
+        title += f"  [{server_tag}]"
+    ax_lat.set_title(title)
     ax_lat.grid(True)
-    ax_lat.legend(loc="upper left") 
+    ax_lat.legend(loc="upper left")
     if len(fail_times):
         n_bins = min(50, max(10, len(times) // 20))
         bins = np.linspace(times[0], times[-1], n_bins + 1)
@@ -203,8 +244,11 @@ def plot_latency_percentiles_vs_time(
     ax_fail.set_ylim(0, 100)
 
     plt.tight_layout()
+    suffix = f"_{server_tag}" if server_tag else ""
     plt.savefig(
-        run_dir / "latency_percentiles_vs_time.png", dpi=150, bbox_inches="tight"
+        run_dir / f"latency_percentiles_vs_time{suffix}.png",
+        dpi=150,
+        bbox_inches="tight",
     )
     plt.close()
 
@@ -215,9 +259,12 @@ def generate_run_artifacts(
     queue_depths: np.ndarray,
     lat_data: list,
     load_offset_s: float = 0.0,
+    server_tag: str = "",
 ):
-    plot_queue_vs_time(run_dir, queue_times, queue_depths)
-    plot_latency_percentiles_vs_time(run_dir, lat_data, load_offset_s=load_offset_s)
+    plot_queue_vs_time(run_dir, queue_times, queue_depths, server_tag=server_tag)
+    plot_latency_percentiles_vs_time(
+        run_dir, lat_data, load_offset_s=load_offset_s, server_tag=server_tag
+    )
 
 
 def classify_run(
@@ -238,8 +285,12 @@ def classify_run(
                       consistent downward slope (linear slope < 0)
         metastable  – failure rate == 0, all KS >= threshold, and KS slope not
                       consistently downward (slope >= 0)
+
+    KS statistics are derived exclusively from *this* queue's data; the
+    function must be called once per server / queue file.
     """
-    # ── Queue KS per window (unchanged) ──
+    
+    # ── Queue KS per window ──────────────────────────────────────────────────
     if len(queue_times) == 0:
         return None
 
@@ -278,7 +329,7 @@ def classify_run(
 
     window_ks = np.array(window_ks)
 
-    # ── Failure rate per window (unchanged) ──
+    # ── Failure rate per window ───────────────────────────────────────────────
     post_lat_times = np.array(
         [item[0] for item in lat_data if item[0] >= load_offset_s]
     )
@@ -298,11 +349,11 @@ def classify_run(
         failure_rates.append(fr)
     failure_rates = np.array(failure_rates)
 
-    # ── New classification on the last 3 windows ──
+    # ── Classification on the last 3 windows ─────────────────────────────────
     n = len(window_ks)
-    lookback = min(3, n)  # use up to 3 last windows
-    ks_tail = window_ks[-lookback:]  # KS values for the last 3 windows
-    fr_tail = failure_rates[-lookback:]  # failure rates for the same windows
+    lookback = min(3, n)
+    ks_tail = window_ks[-lookback:]
+    fr_tail = failure_rates[-lookback:]
 
     # 1) Overloaded if any recent window has failure rate > 0
     if np.any(fr_tail > 0.0):
@@ -310,26 +361,22 @@ def classify_run(
 
     # 2) No failures – decide based on KS
     else:
-        # Check if any KS is below the threshold
-        any_below = np.any(ks_tail < ks_threshold)  # note: strict <
+        any_below = np.any(ks_tail < ks_threshold)
 
         if any_below:
             label = "stable"
         else:
-            # All KS >= threshold; examine slope
             if lookback >= 2:
-                # linear slope over the last 'lookback' windows
                 slope, _, _, _, _ = linregress(np.arange(lookback), ks_tail)
             else:
                 slope = 0.0
 
-            # consistent downward slope means slope < 0
             if slope < 0.0:
                 label = "recovering"
             else:
                 label = "metastable"
 
-    # Compute legacy informational fields (unchanged)
+    # Informational fields
     valid = ~np.isnan(window_ks)
     final_ks = window_ks[valid][-1] if valid.any() else np.nan
     last_ks_for_slope = window_ks[valid][-SETTLING_WINDOW:]
@@ -354,7 +401,14 @@ def classify_run(
 
 
 # ── Per-run worker (runs in a subprocess) ────────────────────────────────────
-def _process_run(run_dir: Path, ks_threshold: float) -> dict | None:
+def _process_run(run_dir: Path, ks_threshold: float) -> list[dict] | None:
+    """
+    Process a single run directory.
+
+    Returns a *list* of records – one per discovered queue log file – so that
+    each server is treated completely independently.  Returns None (and prints
+    a skip message) when the run cannot be processed at all.
+    """
     meta_path = run_dir / "meta.env"
     if not meta_path.exists():
         return None
@@ -362,9 +416,7 @@ def _process_run(run_dir: Path, ks_threshold: float) -> dict | None:
     meta = load_meta(meta_path)
     load_offset_s = float(meta.get("LOAD_OFFSET_MS", 0)) / 1000.0
 
-    # Parse queue
-    queue_times, queue_depths = parse_queue_log(run_dir / "queue.log")
-    # Parse latency (both base and load logs)
+    # ── Latency data (shared across all servers in this run) ─────────────────
     t_ok, lat_ok, t_fail, lat_fail = parse_latency_log_with_time(
         run_dir / "wlgen_base.log"
     )
@@ -379,44 +431,66 @@ def _process_run(run_dir: Path, ks_threshold: float) -> dict | None:
         (t + load_offset_s, l, False) for t, l in zip(t_fail, lat_fail)
     ]
 
-    # Classify (new logic includes failure rates)
-    result = classify_run(
-        queue_times,
-        queue_depths,
-        ks_threshold=ks_threshold,
-        lat_data=lat_data,
-        load_offset_s=load_offset_s,
-    )
-
-    if result is None:
-        return None
-
-    # Generate per‑run plots
-    generate_run_artifacts(
-        run_dir,
-        queue_times=queue_times,
-        queue_depths=queue_depths,
-        lat_data=lat_data,
-        load_offset_s=load_offset_s,
-    )
-
-    # Overall failure rate for the record (informational)
     total_req = len(lat_data)
     failed_req = sum(1 for _, _, s in lat_data if not s)
     overall_fr = failed_req / total_req if total_req else 0.0
 
-    return {
-        "run_id": run_dir.name,
-        "rho": float(meta.get("RHO", 0)),
-        "spike_rps": float(meta.get("SPIKE_RPS", 0)),
-        "fault_duration_s": float(meta.get("FAULT_DURATION_S", 0)),
-        "retry": int(meta.get("RETRIES", 0)),
-        "queue": int(meta.get("QUEUE", 0)),
-        "timeout": float(meta.get("TIMEOUT", 0)),
-        "load_offset_s": load_offset_s,
-        "overall_failure_rate": overall_fr,
-        **result,
-    }
+    # ── Discover queue log files ──────────────────────────────────────────────
+    queue_logs = discover_queue_logs(run_dir)
+    if not queue_logs:
+        print(f"  skipping {run_dir.name} — no queue*.log files found")
+        return None
+
+    records = []
+    any_valid = False
+    print(queue_logs)
+    for queue_path in queue_logs:
+        # Derive a short tag from the filename, e.g. "queue_0" from "queue_0.log"
+        server_tag = queue_path.stem  # e.g. "queue", "queue_0", "queue_1"
+        queue_times, queue_depths = parse_queue_log(queue_path)
+        # Classify independently for this server's queue
+        result = classify_run(
+            queue_times,
+            queue_depths,
+            ks_threshold=ks_threshold,
+            lat_data=lat_data,
+            load_offset_s=load_offset_s,
+        )
+     
+        if result is None:
+            print(f"  skipping {run_dir.name}/{queue_path.name} — insufficient data")
+            continue
+
+        any_valid = True
+
+        # Per-server plots (queue plot is server-specific; latency plot is
+        # duplicated per server so every output directory is self-contained)
+        generate_run_artifacts(
+            run_dir,
+            queue_times=queue_times,
+            queue_depths=queue_depths,
+            lat_data=lat_data,
+            load_offset_s=load_offset_s,
+            server_tag=server_tag,
+        )
+
+        records.append(
+            {
+                "run_id": run_dir.name,
+                "server": server_tag,
+                "rho": float(meta.get("RHO", 0)),
+                "spike_rps": float(meta.get("SPIKE_RPS", 0)),
+                "fault_duration_s": float(meta.get("FAULT_DURATION_S", 0)),
+                "retry": int(meta.get("RETRIES", 0)),
+                "queue": int(meta.get("QUEUE", 0)),
+                "timeout": float(meta.get("TIMEOUT", 0)),
+                "load_offset_s": load_offset_s,
+                "overall_failure_rate": overall_fr,
+                **result,
+            }
+        )
+
+    return records if any_valid else None
 
 
 # ── Ingest all runs ───────────────────────────────────────────────────────────
@@ -432,14 +506,15 @@ def load_sweep(logs_dir: Path, ks_threshold: float) -> pd.DataFrame:
         for future in as_completed(futures):
             run_dir = futures[future]
             try:
-                record = future.result()
+                result = future.result()
             except Exception as exc:
                 print(f"  error in {run_dir.name}: {exc}")
                 continue
-            if record is None:
-                print(f"  skipping {run_dir.name} — insufficient data")
+            if result is None:
+                # skip message already printed inside _process_run
+                pass
             else:
-                records.append(record)
+                records.extend(result)
 
     return pd.DataFrame(records)
 
@@ -455,7 +530,10 @@ def plot_vulnerability_analysis(
     ylabel="Fault Duration (s)",
     title="Metastability Vulnerability Analysis",
 ):
-    # ordered by severity
+    """
+    Generate one vulnerability plot per (timeout value, server) combination
+    so that results from different servers are never mixed.
+    """
     label_map = {"stable": 0.0, "recovering": 1.0, "metastable": 2.0, "overloaded": 3.0}
     color_map = {
         "stable": "#3A7CA5",
@@ -469,7 +547,7 @@ def plot_vulnerability_analysis(
         "metastable": "^",
         "overloaded": "D",
     }
-    contour_levels = [0.5, 1.5, 2.5]  # boundaries between adjacent labels
+    contour_levels = [0.5, 1.5, 2.5]
     contour_labels = [
         "stable / vulnerable",
         "vulnerable / metastable",
@@ -484,123 +562,119 @@ def plot_vulnerability_analysis(
         if timeout_col in df.columns
         else [None]
     )
+    server_values = sorted(df["server"].unique()) if "server" in df.columns else [None]
 
-    for timeout_val in timeout_values:
-        plot_df = (
-            df[df[timeout_col] == timeout_val].copy()
-            if timeout_val is not None
-            else df.copy()
-        )
-        if plot_df.empty:
-            continue
-
-        current_title = (
-            f"{title} — timeout={timeout_val:.0f}s"
-            if timeout_val is not None
-            else title
-        )
-
-        rho_vals = plot_df[x_col].values
-        fd_vals = plot_df[y_col].values
-        lbl_vals = plot_df["_label_num"].values
-
-        def _pad(a, frac=0.05, fallback=0.01):
-            d = a.max() - a.min()
-            return d * frac if d > 0 else fallback
-
-        grid_rho = np.linspace(
-            rho_vals.min() - _pad(rho_vals),
-            rho_vals.max() + _pad(rho_vals),
-            200,
-        )
-        grid_fd = np.linspace(
-            fd_vals.min() - _pad(fd_vals),
-            fd_vals.max() + _pad(fd_vals),
-            200,
-        )
-
-        GR, GFD = np.meshgrid(grid_rho, grid_fd)
-        pts = np.column_stack([rho_vals, fd_vals])
-
-        if len(pts) == 1:
-            Z = np.full(GR.shape, lbl_vals[0])
-        else:
-            try:
-                Z = griddata(pts, lbl_vals, (GR, GFD), method="linear")
-                Z_nn = griddata(pts, lbl_vals, (GR, GFD), method="nearest")
-                Z = np.where(np.isnan(Z), Z_nn, Z)
-            except Exception:
-                Z = griddata(pts, lbl_vals, (GR, GFD), method="nearest")
-
-        fig, ax = plt.subplots(figsize=(14, 6))
-
-        # Contour boundaries
-        handles_lines = []
-        for lvl, lbl in zip(contour_levels, contour_labels):
-            if Z.min() < lvl < Z.max():
-                ax.contour(
-                    grid_rho,
-                    grid_fd,
-                    Z,
-                    levels=[lvl],
-                    colors="black",
-                    linewidths=2,
-                    linestyles="--",
-                )
-                handles_lines.append(
-                    Line2D([0], [0], color="black", lw=2, ls="--", label=lbl)
-                )
-
-        # Scatter points
-        for lbl_str, marker in marker_map.items():
-            sub = plot_df[plot_df["label"] == lbl_str]
-            if sub.empty:
+    for server_val in server_values:
+        for timeout_val in timeout_values:
+            # Filter to this (server, timeout) slice
+            mask = pd.Series([True] * len(df), index=df.index)
+            if server_val is not None:
+                mask &= df["server"] == server_val
+            if timeout_val is not None:
+                mask &= df[timeout_col] == timeout_val
+            plot_df = df[mask].copy()
+            if plot_df.empty:
                 continue
-            ax.scatter(
-                sub[x_col],
-                sub[y_col],
-                color=color_map[lbl_str],
-                marker=marker,
-                s=90,
-                zorder=5,
-                edgecolors="white",
-                linewidths=0.8,
-                label=f"{lbl_str} (n={len(sub)})",
+
+            server_label = f" [{server_val}]" if server_val else ""
+            current_title = title + server_label
+            if timeout_val is not None:
+                current_title += f" — timeout={timeout_val:.0f}s"
+
+            rho_vals = plot_df[x_col].values
+            fd_vals = plot_df[y_col].values
+            lbl_vals = plot_df["_label_num"].values
+
+            def _pad(a, frac=0.05, fallback=0.01):
+                d = a.max() - a.min()
+                return d * frac if d > 0 else fallback
+
+            grid_rho = np.linspace(
+                rho_vals.min() - _pad(rho_vals),
+                rho_vals.max() + _pad(rho_vals),
+                200,
+            )
+            grid_fd = np.linspace(
+                fd_vals.min() - _pad(fd_vals),
+                fd_vals.max() + _pad(fd_vals),
+                200,
             )
 
-        ax.legend(
-            loc="upper center",
-            bbox_to_anchor=(0.5, -0.15),
-            ncol=4,
-            fontsize=8,
-        )
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(ylabel)
-        ax.set_title(current_title)
-        plt.tight_layout()
+            GR, GFD = np.meshgrid(grid_rho, grid_fd)
+            pts = np.column_stack([rho_vals, fd_vals])
 
-        fname = (
-            f"vuln_timeout{int(timeout_val) if timeout_val is not None else 'all'}.png"
-        )
-        plt.savefig(fname, dpi=150)
-        plt.close()
-        print(f"Saved {fname}")
+            if len(pts) == 1:
+                Z = np.full(GR.shape, lbl_vals[0])
+            else:
+                try:
+                    Z = griddata(pts, lbl_vals, (GR, GFD), method="linear")
+                    Z_nn = griddata(pts, lbl_vals, (GR, GFD), method="nearest")
+                    Z = np.where(np.isnan(Z), Z_nn, Z)
+                except Exception:
+                    Z = griddata(pts, lbl_vals, (GR, GFD), method="nearest")
+
+            fig, ax = plt.subplots(figsize=(14, 6))
+
+            handles_lines = []
+            for lvl, lbl in zip(contour_levels, contour_labels):
+                if Z.min() < lvl < Z.max():
+                    ax.contour(
+                        grid_rho,
+                        grid_fd,
+                        Z,
+                        levels=[lvl],
+                        colors="black",
+                        linewidths=2,
+                        linestyles="--",
+                    )
+                    handles_lines.append(
+                        Line2D([0], [0], color="black", lw=2, ls="--", label=lbl)
+                    )
+
+            for lbl_str, marker in marker_map.items():
+                sub = plot_df[plot_df["label"] == lbl_str]
+                if sub.empty:
+                    continue
+                ax.scatter(
+                    sub[x_col],
+                    sub[y_col],
+                    color=color_map[lbl_str],
+                    marker=marker,
+                    s=90,
+                    zorder=5,
+                    edgecolors="white",
+                    linewidths=0.8,
+                    label=f"{lbl_str} (n={len(sub)})",
+                )
+
+            ax.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, -0.15),
+                ncol=4,
+                fontsize=8,
+            )
+            ax.set_xlabel(xlabel)
+            ax.set_ylabel(ylabel)
+            ax.set_title(current_title)
+            plt.tight_layout()
+
+            # Encode both server and timeout into the filename
+            server_slug = f"_{server_val}" if server_val else ""
+            timeout_slug = (
+                f"_timeout{int(timeout_val)}" if timeout_val is not None else ""
+            )
+            fname = f"vuln{server_slug}{timeout_slug}.png"
+            plt.savefig(fname, dpi=150)
+            plt.close()
+            print(f"Saved {fname}")
 
 
 # ── Plot: KS trends ───────────────────────────────────────────────────────────
 def plot_ks_trends(df_results, ks_threshold=DEFAULT_KS_THRESHOLD):
-    n = len(df_results)
-    ncols = min(3, n)
-    nrows = int(np.ceil(n / ncols)) if ncols else 1
-
-    fig, axes = plt.subplots(
-        nrows,
-        ncols,
-        figsize=(5 * ncols, 3.5 * nrows),
-        squeeze=False,
-    )
-    axes_flat = axes.flatten()
-
+    """
+    Produce one KS-trend grid per server so that curves from different servers
+    are never overlaid or mixed.
+    """
     color_map = {
         "stable": "#2ecc71",
         "recovering": "#e67e22",
@@ -608,50 +682,84 @@ def plot_ks_trends(df_results, ks_threshold=DEFAULT_KS_THRESHOLD):
         "overloaded": "#6C3483",
     }
 
-    for ax, (_, row) in zip(axes_flat, df_results.iterrows()):
-        ks_vals = np.array(row["window_ks"])
-        mids = np.array(row["window_mids"])
+    server_values = (
+        sorted(df_results["server"].unique())
+        if "server" in df_results.columns
+        else [None]
+    )
 
-        if row["label"] == "overloaded" or len(ks_vals) == 0:
-            ax.text(
-                0.5,
-                0.5,
-                "OVERLOADED\n(no KS data)",
-                transform=ax.transAxes,
-                ha="center",
-                va="center",
-                fontsize=10,
-                color=color_map["overloaded"],
+    for server_val in server_values:
+        if server_val is not None:
+            srv_df = df_results[df_results["server"] == server_val].reset_index(
+                drop=True
             )
-            ax.set_title(f"{row['run_id']}\noverloaded")
-            ax.set_xlabel("Elapsed time (s)")
-            ax.set_ylabel("KS")
+        else:
+            srv_df = df_results.reset_index(drop=True)
+
+        n = len(srv_df)
+        if n == 0:
             continue
 
-        valid = ~np.isnan(ks_vals)
-        col = color_map[row["label"]]
-        ax.plot(
-            mids[valid],
-            ks_vals[valid],
-            color=col,
-            lw=2,
-            marker="o",
-        )
-        ax.axhline(ks_threshold, color="#c0392b", linestyle="--", lw=1.2)
-        ax.set_title(
-            f"{row['run_id']}\n{row['label']} (KS={row['final_ks']:.3f})",
-            fontsize=8,
-        )
-        ax.set_xlabel("Elapsed time (s)")
-        ax.set_ylabel("KS")
+        ncols = min(3, n)
+        nrows = int(np.ceil(n / ncols)) if ncols else 1
 
-    for ax in axes_flat[n:]:
-        ax.set_visible(False)
+        fig, axes = plt.subplots(
+            nrows,
+            ncols,
+            figsize=(5 * ncols, 3.5 * nrows),
+            squeeze=False,
+        )
+        axes_flat = axes.flatten()
 
-    plt.tight_layout()
-    plt.savefig("ks_trends.png", dpi=150)
-    plt.close()
-    print("Saved ks_trends.png")
+        for ax, (_, row) in zip(axes_flat, srv_df.iterrows()):
+            ks_vals = np.array(row["window_ks"])
+            mids = np.array(row["window_mids"])
+
+            if row["label"] == "overloaded" or len(ks_vals) == 0:
+                ax.text(
+                    0.5,
+                    0.5,
+                    "OVERLOADED\n(no KS data)",
+                    transform=ax.transAxes,
+                    ha="center",
+                    va="center",
+                    fontsize=10,
+                    color=color_map["overloaded"],
+                )
+                ax.set_title(f"{row['run_id']}\noverloaded")
+                ax.set_xlabel("Elapsed time (s)")
+                ax.set_ylabel("KS")
+                continue
+
+            valid = ~np.isnan(ks_vals)
+            col = color_map[row["label"]]
+            ax.plot(
+                mids[valid],
+                ks_vals[valid],
+                color=col,
+                lw=2,
+                marker="o",
+            )
+            ax.axhline(ks_threshold, color="#c0392b", linestyle="--", lw=1.2)
+            ax.set_title(
+                f"{row['run_id']}\n{row['label']} (KS={row['final_ks']:.3f})",
+                fontsize=8,
+            )
+            ax.set_xlabel("Elapsed time (s)")
+            ax.set_ylabel("KS")
+
+        for ax in axes_flat[n:]:
+            ax.set_visible(False)
+
+        server_label = f" [{server_val}]" if server_val else ""
+        fig.suptitle(f"KS Trends{server_label}", fontsize=11, y=1.01)
+        plt.tight_layout()
+
+        server_slug = f"_{server_val}" if server_val else ""
+        fname = f"ks_trends{server_slug}.png"
+        plt.savefig(fname, dpi=150, bbox_inches="tight")
+        plt.close()
+        print(f"Saved {fname}")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -671,13 +779,15 @@ def main():
     if df.empty:
         raise SystemExit("No valid runs found.")
 
-    print(
-        f"\n{len(df)} runs loaded "
-        f"(stable={(df['label']=='stable').sum()} "
-        f"recovering={(df['label']=='recovering').sum()} "
-        f"metastable={(df['label']=='metastable').sum()} "
-        f"overloaded={(df['label']=='overloaded').sum()})"
-    )
+    # Summary broken down by server
+    for server_val, grp in df.groupby("server"):
+        print(
+            f"\nServer [{server_val}]  {len(grp)} runs – "
+            f"stable={(grp['label']=='stable').sum()}  "
+            f"recovering={(grp['label']=='recovering').sum()}  "
+            f"metastable={(grp['label']=='metastable').sum()}  "
+            f"overloaded={(grp['label']=='overloaded').sum()}"
+        )
 
     plot_vulnerability_analysis(df, ks_threshold=args.ks_threshold)
     plot_ks_trends(df, ks_threshold=args.ks_threshold)

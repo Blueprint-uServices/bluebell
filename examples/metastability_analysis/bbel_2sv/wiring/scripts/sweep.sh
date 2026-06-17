@@ -4,7 +4,7 @@ set -euo pipefail
 # ── Sweep parameters ──────────────────────────────────────────────────────────
 SPEC="${SPEC:-metafor}"
 OUTPUT_DIR="${OUTPUT_DIR:-build}"
-BASELINE_RPS_LIST="${BASELINE_RPS_LIST:-93 95 97 98 99 100}"
+BASELINE_RPS_LIST="${BASELINE_RPS_LIST:-90 93 95 97 99}"
 SPIKE_RPS_LIST="${SPIKE_RPS_LIST:-903}"
 FAULT_DURATIONS="${FAULT_DURATIONS:-1}"
 RETRY_LIST="${RETRY_LIST:-2}"
@@ -13,7 +13,7 @@ TIMEOUT_LIST="${TIMEOUT_LIST:-2}"
 KS_THRESHOLD=0.4
 THREADS="${THREADS:-1}"
 BASELINE_WARMUP="${BASELINE_WARMUP:-60}"
-BASELINE_TAIL="${BASELINE_TAIL:-60}"
+BASELINE_TAIL="${BASELINE_TAIL:-50}"
 
 LOGS_DIR="${LOGS_DIR:-sweep_logs}"
 # ─────────────────────────────────────────────────────────────────────────────
@@ -65,13 +65,13 @@ for TIMEOUT in $TIMEOUT_LIST; do
 
         echo "▶  $RUN_ID"
 
-       BASELINE_START=$(date +%s%3N)
-        "$WLGEN" -rr "$BASELINE_RPS" > "$RUN_DIR/wlgen_base.log" 2>&1 &
+        BASELINE_START=$(date +%s%3N)
+        "$WLGEN" -rr "$BASELINE_RPS" -wretries "$RETRIES" -wtimeout "${TIMEOUT}s" > "$RUN_DIR/wlgen_base.log" 2>&1 &
         PID1=$!
         sleep "$BASELINE_WARMUP"
 
         LOAD_START=$(date +%s%3N)
-        "$WLGEN" -rr "$SPIKE_RPS" > "$RUN_DIR/wlgen_load.log" 2>&1 &
+        "$WLGEN" -rr "$SPIKE_RPS" -wretries "$RETRIES" -wtimeout "${TIMEOUT}s" > "$RUN_DIR/wlgen_load.log" 2>&1 &
         PID2=$!
         sleep "$FD"
 
