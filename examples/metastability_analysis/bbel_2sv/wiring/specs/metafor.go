@@ -52,9 +52,16 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	server2 := bworkflow.Service[workflow.IfaceServer2](spec, "server2")
-	server1 := bworkflow.Service[workflow.IfaceServer1](spec, "server1",server2)
+	server1 := bworkflow.Service[workflow.IfaceServer1](spec, "server1", "server2")
 
 	proc_name := apply_defaults(spec, server1,
+		*flagThreads,
+		*flagQueue,
+		*flagRetries,
+		*flagTimeout,
+	)
+	procNames = append(procNames, proc_name)
+	proc_name = apply_defaults(spec, server2,
 		*flagThreads,
 		*flagQueue,
 		*flagRetries,

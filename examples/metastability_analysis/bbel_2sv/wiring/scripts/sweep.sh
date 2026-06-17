@@ -4,7 +4,7 @@ set -euo pipefail
 # ── Sweep parameters ──────────────────────────────────────────────────────────
 SPEC="${SPEC:-metafor}"
 OUTPUT_DIR="${OUTPUT_DIR:-build}"
-BASELINE_RPS_LIST="${BASELINE_RPS_LIST:-80 82 84 86 88 90 92 94 96 98 99 100}"
+BASELINE_RPS_LIST="${BASELINE_RPS_LIST:-93 95 97 98 99 100}"
 SPIKE_RPS_LIST="${SPIKE_RPS_LIST:-903}"
 FAULT_DURATIONS="${FAULT_DURATIONS:-1}"
 RETRY_LIST="${RETRY_LIST:-2}"
@@ -80,7 +80,7 @@ for TIMEOUT in $TIMEOUT_LIST; do
         sleep "$BASELINE_TAIL"
         kill "$PID1" 2>/dev/null || true
 
-        docker logs docker-server1_ctr-1 2>&1 \
+        docker logs docker-server2_ctr-1 2>&1 \
             | grep LOG > "$RUN_DIR/queue.log" || true
         
         cat > "$RUN_DIR/meta.env" <<EOF

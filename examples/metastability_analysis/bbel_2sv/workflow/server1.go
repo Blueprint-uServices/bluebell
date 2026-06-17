@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"time"
 )
 
 type IfaceServer1 interface {
@@ -12,8 +13,10 @@ type ImplServer1 struct {
 	s2 IfaceServer2
 }
 
-func NewServer1(server2 IfaceServer2, ctx context.Context) (IfaceServer1, error) {
-	return &ImplServer1{s2: server2}, nil
+func NewServer1(ctx context.Context, server2 IfaceServer2) (IfaceServer1, error) {
+	return &ImplServer1{
+		s2: server2,
+	}, nil
 }
 
 func (s *ImplServer1) Insert(ctx context.Context) error {

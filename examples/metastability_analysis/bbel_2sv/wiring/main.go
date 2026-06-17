@@ -9,7 +9,7 @@ import (
 )
 
 func main() {
-	name := "oneserver"
+	name := "twoserver"
 	processedTraceFile := "ptraces.json"
 	source := config.Source{
 		Name:        "S1",

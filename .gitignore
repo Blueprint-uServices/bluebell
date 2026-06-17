@@ -14,3 +14,4 @@ examples/metastability_analysis/bbel_1sv/.venv/
 examples/metastability_analysis/bbel_1sv/wiring/build/
 examples/metastability_analysis/bbel_1sv/wiring/.venv/
 examples/metastability_analysis/bbel_2sv/wiring/.venv/
+examples/metastability_analysis/bbel_2sv/wiring/build/

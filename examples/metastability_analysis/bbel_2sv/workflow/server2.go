@@ -12,11 +12,11 @@ type IfaceServer2 interface {
 type ImplServer2 struct {
 }
 
-func NewServer2(ctx context.Context) (IfaceServer1, error) {
-	return &ImplServer1{}, nil
+func NewServer2(ctx context.Context) (IfaceServer2, error) {
+	return &ImplServer2{}, nil
 }
 
 func (s *ImplServer2) Insert(ctx context.Context) error {
-	time.Sleep(5 * time.Millisecond)
+	time.Sleep(10 * time.Millisecond)
 	return nil
 }
