@@ -14,15 +14,17 @@ KS_THRESHOLD=0.4
 THREADS="${THREADS:-1}"
 BASELINE_WARMUP="${BASELINE_WARMUP:-60}"
 BASELINE_TAIL="${BASELINE_TAIL:-50}"
-
-LOGS_DIR="${LOGS_DIR:-sweep_logs}"
-# ─────────────────────────────────────────────────────────────────────────────
-
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+PROCESSED_DIR="$BASE_DIR/results/processed_sweeps/${TIMESTAMP}"
+LOGS_DIR="${LOGS_DIR:-results/sweep_logs}"
 # BASE_DIR is the directory we land in after the first cd ..
 cd ..
 BASE_DIR="$(pwd)"
 ANALYSIS_SCRIPT="/home/zawyar/bluebell/examples/metastability_analysis/bbel_2sv/wiring/scripts/analyse_sweep.py"
 VENV_PYTHON="$BASE_DIR/.venv/bin/python3"
+
+# ─────────────────────────────────────────────────────────────────────────────
+
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -104,8 +106,6 @@ done
 done
 
 # ── Run analysis and collect into processed_sweeps/ ──────────────────────────
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-PROCESSED_DIR="$BASE_DIR/processed_sweeps/${TIMESTAMP}"
 mkdir -p "$PROCESSED_DIR/logs"
 
 # Copy all raw logs
