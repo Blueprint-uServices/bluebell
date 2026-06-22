@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "metafor"
+version = "0.1.0"
+dependencies = [
+  "numpy==1.26.4",
+  "scipy",
+  "pandas==2.2.3",
+  "matplotlib",
+  "torch==1.13.0",
+  "scikit-learn",
+]
+
+requires-python = ">=3.11"
+authors = [
+  {name = "Alexandra Bugariu", email = "bugariua@mpi-sws.org"},
+  {name = "Rupak Majumdar", email = "rupak@mpi-sws.org"},
+  {name = "Mahmoud Salamati", email="msalamati@mpi-sws.org"},
+  {name = "Nikhil Singh", email = "niksingh@mpi-sws.org"},
+  {name = "Sadegh Soudjani", email = "sadegh@mpi-sws.org"},
+]
+maintainers = [
+  {name = "Mahmoud Salamati", email = "msalamati@mpi-sws.org"},
+  {name = "Nikhil Singh", email = "niksingh@mpi-sws.org"}
+]
+
+description = "A tool for metastability analysis"
+readme = "README.md"
+license = {file = "LICENSE"}
+keywords = ["CTMC", "queueing systems", "metastability" ]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python"
+]
+
+
+#[project.optional-dependencies]
+#cli = [
+#  "click",
+#]
+
+#[project.urls]
+#Homepage = "https://example.com"
+#Documentation = "https://readthedocs.org"
+Repository = "https://github.com/mpi-sws-rse/metafor.git"
+"Bug Tracker" = "https://github.com/mpi-sws-rse/metafor/issues"
+#Changelog = "https://github.com/me/spam/blob/master/CHANGELOG.md"
+
+#[project.scripts]
+#spam-cli = "spam:main_cli"
+#
+#[project.entry-points."spam.magical"]
+#tomatoes = "spam:main_tomatoes"
