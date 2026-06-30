@@ -11,7 +11,7 @@ require github.com/blueprint-uservices/bluebell/examples/bbel_des/workload v0.0.
 require (
 	github.com/blueprint-uservices/bluebell/plugins/metafor v0.0.0-00010101000000-000000000000
 	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0
-	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260123095431-725863e3b8fa
+	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc
 )
 
 require (

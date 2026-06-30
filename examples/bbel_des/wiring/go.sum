@@ -2,6 +2,8 @@ github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e
 github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa/go.mod h1:UtwYAD0WuuSf/U18tqZ1eGVp3UzzxLTUhAkXdmRggQ4=
 github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260123095431-725863e3b8fa h1:31vsTUqX3GTGBTuU34MXYU0YriHrSxRwugsWvlBvB18=
 github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260123095431-725863e3b8fa/go.mod h1:lrHuvmxLSVgMzYqrOkyIWpv4X/FKg8PsFM6ODK87lUo=
+github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc h1:qLZze08xRJKlqoKYDJsTqAEJCUGR01jzH58M4ScwCfM=
+github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc/go.mod h1:lrHuvmxLSVgMzYqrOkyIWpv4X/FKg8PsFM6ODK87lUo=
 github.com/blueprint-uservices/blueprint/runtime v0.0.0-20260621220031-8ce9074a5ddc h1:JLqh8fGwixWSpmXpcGo38sAwfS25SJLgwSIjoHvArI8=
 github.com/blueprint-uservices/blueprint/runtime v0.0.0-20260621220031-8ce9074a5ddc/go.mod h1:ffx3ZBihZJnGOxF+2+bJ8YQjFQwgCrcuSKZ6tu0beWU=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=

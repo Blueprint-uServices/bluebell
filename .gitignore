@@ -21,3 +21,4 @@ examples/metastability_analysis/bbel_2sv/wiring/sweep_logs/
 examples/bbel_des/wiring/build/*
 *traces_wlgen_proc.json
 *ptraces.json
+examples/bbel_des/wiring/find_max_tput.log

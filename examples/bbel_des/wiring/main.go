@@ -9,15 +9,15 @@ import (
 )
 
 func main() {
-	name := "twoserver"
+	name := "des_exp"
 	processedTraceFile := "ptraces.json"
 	source := config.Source{
 		Name:        "S1",
 		Target:      "IfaceServer1",
 		API:         "Insert",
 		ArrivalRate: 100,
-		Timeout:     0,
-		Retry:       0,
+		Timeout:     1,
+		Retry:       1,
 	}
 	cmdbuilder.MakeAndExecuteWithPasses(
 		name,

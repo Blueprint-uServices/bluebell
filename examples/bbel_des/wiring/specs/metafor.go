@@ -3,8 +3,6 @@ package specs
 import (
 	"flag"
 	"fmt"
-	"os"
-	"strings"
 
 	"github.com/blueprint-uservices/bluebell/examples/bbel_des/workflow"
 	"github.com/blueprint-uservices/bluebell/examples/bbel_des/workload/workloadgen"
@@ -37,7 +35,6 @@ var Metafor = cmdbuilder.SpecOption{
 
 func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
-	var procNames []string
 
 	collector := jaeger.Collector(spec, "jaeger")
 
@@ -54,20 +51,18 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	server2 := bworkflow.Service[workflow.IfaceServer2](spec, "server2")
 	server1 := bworkflow.Service[workflow.IfaceServer1](spec, "server1", "server2")
 
-	proc_name := apply_defaults(spec, server1,
+	apply_defaults(spec, server1,
 		*flagThreads,
 		*flagQueue,
 		*flagRetries,
 		*flagTimeout,
 	)
-	procNames = append(procNames, proc_name)
-	proc_name = apply_defaults(spec, server2,
+	apply_defaults(spec, server2,
 		*flagThreads,
 		*flagQueue,
 		*flagRetries,
 		*flagTimeout,
 	)
-	procNames = append(procNames, proc_name)
 	// proc_name = apply_defaults(spec, server2, 8, 8, 8, "550ms")
 	// procNames = append(procNames, proc_name)
 
@@ -77,18 +72,5 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	wlgen := workload.Generator[workloadgen.ComplexWorkload](spec, "wlgen", server1)
 	services = append(services, wlgen)
 
-	// Write procNames to file
-	if err := writeProcNames(procNames, *procNamesFile); err != nil {
-		return nil, err
-	}
-
 	return services, nil
-}
-
-func writeProcNames(procNames []string, filename string) error {
-	content := strings.Join(procNames, "\n")
-	if content != "" {
-		content += "\n"
-	}
-	return os.WriteFile(filename, []byte(content), 0644)
 }
