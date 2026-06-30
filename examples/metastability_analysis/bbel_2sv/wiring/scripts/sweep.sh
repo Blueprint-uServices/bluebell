@@ -4,7 +4,7 @@ set -euo pipefail
 # ── Sweep parameters ──────────────────────────────────────────────────────────
 SPEC="${SPEC:-metafor}"
 OUTPUT_DIR="${OUTPUT_DIR:-build}"
-BASELINE_RPS_LIST="${BASELINE_RPS_LIST:-90 93 95 97 99}"
+BASELINE_RPS_LIST="${BASELINE_RPS_LIST:-80 82 85 88 90 93 95 97 99}"
 SPIKE_RPS_LIST="${SPIKE_RPS_LIST:-903}"
 FAULT_DURATIONS="${FAULT_DURATIONS:-1}"
 RETRY_LIST="${RETRY_LIST:-2}"

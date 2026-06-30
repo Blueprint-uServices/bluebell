@@ -32,8 +32,6 @@ func (n *MetaforSpecNode) String() string {
 // Implements ir.ArtifactGenerator
 func (n *MetaforSpecNode) GenerateArtifacts(dir string) error {
 	slog.Info("Generating artifacts for metafor spec node")
-	// TODO: Implement this
-
 	args := &specTemplateArgs{
 		Config: n.SpecConfig,
 	}
