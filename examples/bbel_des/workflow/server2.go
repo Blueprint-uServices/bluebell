@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"context"
-	"time"
 )
 
 type IfaceServer2 interface {
@@ -17,6 +16,11 @@ func NewServer2(ctx context.Context) (IfaceServer2, error) {
 }
 
 func (s *ImplServer2) Insert(ctx context.Context) error {
-	time.Sleep(10 * time.Millisecond)
+	for i := 0; i < 10; i++ {
+		slice := make([]*blob, 0)
+		for j := 0; j < 100; j++ {
+			slice = append(slice, &blob{})
+		}
+	}
 	return nil
 }

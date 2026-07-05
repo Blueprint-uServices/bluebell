@@ -68,7 +68,7 @@ type Process struct {
 }
 
 var file = flag.String("f", "", "The location of the trace file to be processed")
-var outputFile = flag.String("o", "", "The location of the trace file output")
+var outputFile = flag.String("o", "", "The location of the output file")
 
 type OperationStats struct {
 	count   int
@@ -81,11 +81,13 @@ func readJsonIntoTraceStruct(file string) (JaegerResponse, error) {
 	if err != nil {
 		return JaegerResponse{}, err
 	}
+
 	var data JaegerResponse
 	err = json.Unmarshal(b, &data)
 	if err != nil {
 		return JaegerResponse{}, err
 	}
+
 	return data, nil
 }
 
@@ -94,92 +96,95 @@ func WriteMapIntoFile(file string, data map[string]map[string]float64) error {
 	if err != nil {
 		return err
 	}
+
 	return os.WriteFile(file, b, 0644)
 }
 
 func ProcessTraces(file, outputFile string) {
-	json, err := readJsonIntoTraceStruct(file)
+	jsonData, err := readJsonIntoTraceStruct(file)
 	if err != nil {
 		panic(err)
 	}
 
-	// Track operation statistics
-	var operationStats = make(map[string]map[string]*OperationStats)
-	var processingRateDataProcessed = make(map[string]map[string]float64)
+	// Benchmark window determined from client spans.
+	benchmarkStart := int64(math.MaxInt64)
+	benchmarkEnd := int64(0)
 
-	for _, trace := range json.Data {
+	for _, trace := range jsonData.Data {
 		for _, span := range trace.Spans {
-			// Skip client-side spans
+			if !strings.Contains(span.OperationName, "Client_") {
+				continue
+			}
+
+			if span.StartTime < benchmarkStart {
+				benchmarkStart = span.StartTime
+			}
+
+			if span.StartTime > benchmarkEnd {
+				benchmarkEnd = span.StartTime
+			}
+		}
+	}
+
+	if benchmarkEnd <= benchmarkStart {
+		panic("invalid benchmark window")
+	}
+
+	// Count completed server requests.
+	operationStats := make(map[string]map[string]int)
+
+	for _, trace := range jsonData.Data {
+		for _, span := range trace.Spans {
+
+			// Only server spans represent completed work.
 			if strings.Contains(span.OperationName, "Client_") {
 				continue
 			}
 
-			// All operations should now be of the form [IfaceName]Server_[OperationName]
-			operationComponents := strings.SplitN(span.OperationName, "Server_", 2)
-			if len(operationComponents) != 2 {
+			parts := strings.SplitN(span.OperationName, "Server_", 2)
+			if len(parts) != 2 {
 				continue
 			}
 
-			iface := operationComponents[0]
-			methodName := operationComponents[1]
+			iface := parts[0]
+			method := parts[1]
 
-			// Initialize nested maps if needed
 			if operationStats[iface] == nil {
-				operationStats[iface] = make(map[string]*OperationStats)
-			}
-			if operationStats[iface][methodName] == nil {
-				operationStats[iface][methodName] = &OperationStats{
-					minTime: math.MaxInt64,
-					maxTime: 0,
-				}
+				operationStats[iface] = make(map[string]int)
 			}
 
-			stats := operationStats[iface][methodName]
-			stats.count++
-
-			// Track the time range
-			endTime := span.StartTime + span.Duration
-			if span.StartTime < stats.minTime {
-				stats.minTime = span.StartTime
-			}
-			if endTime > stats.maxTime {
-				stats.maxTime = endTime
-			}
+			operationStats[iface][method]++
 		}
 	}
 
-	// Calculate processing rates (requests per second)
-	for iface, ifaceVal := range operationStats {
-		for methodName, stats := range ifaceVal {
-			if processingRateDataProcessed[iface] == nil {
-				processingRateDataProcessed[iface] = make(map[string]float64)
-			}
+	processingRateDataProcessed := make(map[string]map[string]float64)
 
-			// Calculate total time span in microseconds
-			timeSpanMicros := float64(stats.maxTime - stats.minTime)
+	benchmarkSeconds :=
+		float64(benchmarkEnd-benchmarkStart) / 1_000_000.0
 
-			// Convert to seconds and calculate rate
-			if timeSpanMicros > 0 {
-				timeSpanSeconds := timeSpanMicros / 1000000.0
-				processingRateDataProcessed[iface][methodName] = float64(stats.count) / timeSpanSeconds
-			} else {
-				// If all requests happened at the same time, use a default
-				processingRateDataProcessed[iface][methodName] = float64(stats.count)
-			}
+	for iface, methods := range operationStats {
+		if processingRateDataProcessed[iface] == nil {
+			processingRateDataProcessed[iface] = make(map[string]float64)
+		}
+
+		for method, count := range methods {
+			processingRateDataProcessed[iface][method] =
+				float64(count) / benchmarkSeconds
 		}
 	}
 
-	err = WriteMapIntoFile(outputFile, processingRateDataProcessed)
-	if err != nil {
+	if err := WriteMapIntoFile(outputFile, processingRateDataProcessed); err != nil {
 		panic(err)
 	}
 }
 
 func main() {
 	flag.Parse()
+
 	if *file == "" {
 		panic(errors.New("no file provided"))
 	}
+
 	if *outputFile == "" {
 		panic(errors.New("no output file location provided"))
 	}

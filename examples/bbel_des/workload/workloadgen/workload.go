@@ -60,6 +60,8 @@ func (w *complexWldGen) Run(ctx context.Context) error {
 	// Run the workload
 	engine.RunOpenLoop(ctx)
 	// Print statistics from the workload
+	//temporary fix for https://github.com/Blueprint-uServices/blueprint/issues/209
+	time.Sleep(5 * time.Second)
 	return engine.PrintStats()
 }
 
