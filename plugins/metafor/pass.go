@@ -108,13 +108,13 @@ func (p *MetaforPass) Analyze(spec wiring.WiringSpec, app *ir.ApplicationNode) (
 					Target:       downstreamCall.ServiceName,
 					API:          downstreamCall.MethodName,
 					BlockingType: downstreamCall.BlockingType,
-					Timeout:      int(timeout),
-					Retry:        int(retries),
 				})
 			}
 			methods[methodName] = config.API{
 				ProcessingRate:     p.TraceData[iface.Name][methodName],
 				DownstreamServices: downstreamServices,
+				Timeout:            int(timeout),
+				Retry:              int(retries),
 			}
 		}
 		metaforRep.Servers = append(metaforRep.Servers, config.Server{

@@ -66,8 +66,8 @@ sys.path.append(".")
                     "{{.Source}}",
                     "{{.API}}",
                     Constants.{{if eq .BlockingType "UNBLOCKED_NO_WAIT"}}FIRE_AND_FORGET{{else}}WAIT_UNTIL_DONE{{end}},
-                    {{.Timeout}},
-                    {{.Retry}}
+                    {{$parameters.Timeout}},
+                    {{$parameters.Retry}}
                 ),
             {{end}}
             ]

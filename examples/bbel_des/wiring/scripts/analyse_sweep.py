@@ -5,24 +5,29 @@ queue and latency percentile plots, and plot aggregate results.
 
 Usage:
     python3 scripts/analyse_sweep.py --logs sweep_logs [--ks-threshold 0.1] \
-        [--max-throughput 500] [--goodput-threshold 0.5]
+        [--goodput-threshold 0.5]
 
 Queue logs are discovered by globbing for queue*.log inside each run directory.
 Each file is treated as an independent server: KS statistics and classification
 are computed separately, and a distinct set of plots is produced for every
 (run, server) pair.
 
+Latency/failure data comes from wlgen_proc's own CSV output (Start,Duration,
+IsError in nanoseconds), written by sweep.sh to baseline.csv and spike.csv in
+each run directory -- not from a separate text log.
+
 Classification logic (Bronson et al. definitions of system states, evaluated
 over the last 3 time windows of the load period):
 
     • Metastable : ANY window has a goodput ratio (successful requests per
-                   second, normalized by the system's known max throughput)
-                   below --goodput-threshold. This is the metastable failure
+                   second, normalized by the request rate actually *offered*
+                   to the system at that point in time -- BASELINE_RPS
+                   outside the fault-injection window, SPIKE_RPS during it,
+                   both read per-run from meta.env) below
+                   --goodput-threshold. This is the metastable failure
                    state itself — a permanent overload with ultra-low
                    goodput that (per Bronson et al.) persists even after the
-                   triggering fault has been removed. Max throughput is read
-                   per-run from meta.env's MAX_THROUGHPUT field, falling
-                   back to --max-throughput if absent.
+                   triggering fault has been removed.
     • Stable     : no window has ultra-low goodput, AND at least one window's
                    KS statistic is below threshold — i.e. the queueing
                    behaviour has settled back to the low-load baseline. A
@@ -60,59 +65,61 @@ from numpy.lib.stride_tricks import sliding_window_view
 DEFAULT_KS_THRESHOLD = 0.10
 N_WINDOWS = 20
 SETTLING_WINDOW = 3  # number of recent windows to examine
-DEFAULT_GOODPUT_THRESHOLD = 0.5  # fraction of max throughput below which a
+DEFAULT_GOODPUT_THRESHOLD = 0.5  # fraction of the *offered* rate below which a
 # window counts as "ultra-low goodput"
-DEFAULT_MAX_THROUGHPUT = None  # fallback if MAX_THROUGHPUT is absent from meta.env
 
 
 # ── Parsers ───────────────────────────────────────────────────────────────────
-def parse_latency_log(path: Path) -> np.ndarray:
-    """Extract latency_ms values for successful requests only."""
-    values = []
-    pat = re.compile(
-        r"LATENCY:\s+elapsed=[\d.]+\s+latency_ms=(\d+)\s+success=(true|false)"
-    )
-    try:
-        with open(path) as f:
-            for line in f:
-                m = pat.search(line)
-                if m and m.group(2) == "true":
-                    values.append(float(m.group(1)))
-    except FileNotFoundError:
-        pass
-    return np.array(values)
+def parse_wlgen_csv(path: Path):
+    """Parse a wlgen_proc stats CSV into (elapsed_s, completion_s, latency_ms, success) arrays.
 
+    wlgen_proc (invoked with --outfile) writes one row per request with
+    columns:
 
-def parse_latency_log_with_time(path: Path):
-    """Return arrays of (time_since_process_start, latency_ms, success) from a wlgen log."""
-    times_ok, lat_ok = [], []
-    times_fail, lat_fail = [], []
-    pat = re.compile(
-        r"LATENCY:\s+elapsed=([\d.]+)\s+latency_ms=(\d+)\s+success=(true|false)"
-    )
+        Start,Duration,IsError
+
+    Both Start and Duration are in nanoseconds. Duration is the request's
+    latency; Start is treated as a per-process clock reading (either a
+    monotonic elapsed value or an absolute epoch timestamp -- the two are
+    indistinguishable from the CSV alone), so we normalize by subtracting
+    the file's own minimum Start value. This yields an elapsed-seconds axis
+    starting at 0 for the first request in *this* file, matching the
+    "time since process start" semantics the rest of this script assumes.
+    Rows are returned sorted by elapsed time.
+    """
+    empty = (np.array([]), np.array([]), np.array([]), np.array([], dtype=bool))
+    if not path.exists():
+        return empty
+
     try:
-        with open(path) as f:
-            for line in f:
-                m = pat.search(line)
-                if not m:
-                    continue
-                elapsed_str, lat_str, ok = m.groups()
-                t = float(elapsed_str)
-                l = float(lat_str)
-                if ok == "true":
-                    times_ok.append(t)
-                    lat_ok.append(l)
-                else:
-                    times_fail.append(t)
-                    lat_fail.append(l)
-    except FileNotFoundError:
-        pass
-    return (
-        np.array(times_ok),
-        np.array(lat_ok),
-        np.array(times_fail),
-        np.array(lat_fail),
+        df = pd.read_csv(path)
+    except (pd.errors.EmptyDataError, FileNotFoundError):
+        return empty
+
+    if df.empty or not {"Start", "Duration", "IsError"}.issubset(df.columns):
+        return empty
+
+    start_ns = pd.to_numeric(df["Start"], errors="coerce").to_numpy(dtype=np.float64)
+    duration_ns = pd.to_numeric(df["Duration"], errors="coerce").to_numpy(
+        dtype=np.float64
     )
+    is_error = df["IsError"].astype(str).str.strip().str.lower().eq("true").to_numpy()
+
+    valid = ~(np.isnan(start_ns) | np.isnan(duration_ns))
+    start_ns = start_ns[valid]
+    duration_ns = duration_ns[valid]
+    is_error = is_error[valid]
+
+    if len(start_ns) == 0:
+        return empty
+
+    elapsed_s = (start_ns - start_ns.min()) / 1e9
+    completion_s = elapsed_s + duration_ns / 1e9  # time when request completes
+    latency_ms = duration_ns / 1e6
+    success = ~is_error
+
+    order = np.argsort(elapsed_s, kind="stable")
+    return elapsed_s[order], completion_s[order], latency_ms[order], success[order]
 
 
 def parse_queue_log(path: Path):
@@ -296,9 +303,13 @@ def classify_run(
     queue_depths: np.ndarray,
     ks_threshold: float,
     lat_data: list,
+    request_start_s: float,
+    request_end_s: float,
     load_offset_s: float = 0.0,
     n_windows: int = N_WINDOWS,
-    max_throughput: float | None = None,
+    baseline_rps: float = 0.0,
+    spike_rps: float = 0.0,
+    fault_duration_s: float = 0.0,
     goodput_threshold: float = DEFAULT_GOODPUT_THRESHOLD,
 ):
     """
@@ -308,15 +319,15 @@ def classify_run(
 
         metastable  – any of the last 3 windows has a goodput ratio (that
                       window's successful-requests-per-second, divided by
-                      the system's known max throughput) below
-                      goodput_threshold. This *is* the metastable failure
-                      state: a permanent overload with ultra-low goodput.
-                      Per Bronson et al., what makes a failure "metastable"
-                      (rather than just a transient response to the fault)
-                      is that a sustaining effect keeps the system in this
-                      state even once the trigger is gone — so we look at
-                      the tail end of the load period, well past the fault,
-                      rather than at its peak.
+                      the request rate actually *offered* to the system at
+                      that point in time) below goodput_threshold. This *is*
+                      the metastable failure state: a permanent overload
+                      with ultra-low goodput. Per Bronson et al., what makes
+                      a failure "metastable" (rather than just a transient
+                      response to the fault) is that a sustaining effect
+                      keeps the system in this state even once the trigger
+                      is gone — so we look at the tail end of the load
+                      period, well past the fault, rather than at its peak.
 
         stable      – none of the last 3 windows has ultra-low goodput, AND
                       at least one of them has KS < threshold, i.e. the
@@ -337,11 +348,16 @@ def classify_run(
     identically, as vulnerable.
 
     KS statistics are derived exclusively from *this* queue's data; the
-    function must be called once per server / queue file. Goodput, however,
-    is computed from the shared latency data (successful requests only) and
-    normalized by max_throughput, which is independent of any one queue.
-    If max_throughput is None or non-positive, every window's goodput ratio
-    is treated as 0.0 (i.e. unknown throughput is never assumed healthy).
+    function must be called once per server / queue file.
+
+    Goodput normalization: the offered rate is baseline_rps outside the
+    fault-injection window [load_offset_s, load_offset_s + fault_duration_s),
+    and spike_rps (the *total* target rate during the spike, as written to
+    meta.env by sweep.sh -- not the delta) inside it. A window that
+    straddles the boundary is split proportionally by overlap. This means a
+    fully recovered system running only its normal baseline load reads as
+    goodput ~1.0, rather than reading as unhealthy simply because
+    baseline_rps happens to be a small absolute number.
     """
 
     # ── Queue KS per window ──────────────────────────────────────────────────
@@ -366,8 +382,14 @@ def classify_run(
     if len(post_depths) < 5:
         return None
 
-    t_min, t_max = post_times.min(), post_times.max()
-    edges = np.linspace(t_min, t_max, n_windows + 1)
+    # Use the actual request interval to define analysis windows
+    analysis_start = max(load_offset_s, request_start_s)
+    analysis_end = request_end_s
+
+    if analysis_end <= analysis_start:
+        return None
+
+    edges = np.linspace(analysis_start, analysis_end, n_windows + 1)
     window_mids = [(edges[i] + edges[i + 1]) / 2 for i in range(n_windows)]
 
     window_ks = []
@@ -392,7 +414,8 @@ def classify_run(
     )
 
     window_duration_s = edges[1] - edges[0] if n_windows > 0 else 0.0
-    has_capacity = max_throughput is not None and max_throughput > 0
+    fault_start = load_offset_s
+    fault_end = load_offset_s + fault_duration_s
 
     failure_rates = []
     goodput_ratios = []
@@ -405,11 +428,13 @@ def classify_run(
         fr = (total - successes) / total if total > 0 else 0.0
         failure_rates.append(fr)
 
-        if has_capacity and window_duration_s > 0:
-            capacity = window_duration_s * max_throughput
-            gr = successes / capacity
+        if window_duration_s > 0:
+            overlap = max(0.0, min(hi, fault_end) - max(lo, fault_start))
+            overlap = min(overlap, window_duration_s)
+            non_overlap = window_duration_s - overlap
+            capacity = non_overlap * baseline_rps + overlap * spike_rps
+            gr = successes / capacity if capacity > 0 else 0.0
         else:
-            # Unknown max throughput: never assume the window is healthy.
             gr = 0.0
         goodput_ratios.append(gr)
 
@@ -424,8 +449,8 @@ def classify_run(
 
     # 1) Metastable failure: a permanent overload with ultra-low goodput,
     #    i.e. any recent window's successful throughput (as a fraction of
-    #    known max throughput) drops below goodput_threshold, despite the
-    #    trigger having already passed.
+    #    the rate actually being offered at that time) drops below
+    #    goodput_threshold, despite the trigger having already passed.
     if np.any(goodput_tail < goodput_threshold):
         label = "metastable"
 
@@ -459,11 +484,14 @@ def classify_run(
     return dict(
         window_ks=window_ks.tolist(),
         window_mids=window_mids,
+        window_los=edges[:-1].tolist(),
+        window_his=edges[1:].tolist(),
         failure_rates=failure_rates.tolist(),
         goodput_ratios=goodput_ratios.tolist(),
         final_ks=final_ks,
         tail_slope=tail_slope_ks,
         overall_slope=overall_slope_ks,
+        lookback=lookback,
         label=label,
     )
 
@@ -472,7 +500,6 @@ def classify_run(
 def _process_run(
     run_dir: Path,
     ks_threshold: float,
-    default_max_throughput: float | None = None,
     goodput_threshold: float = DEFAULT_GOODPUT_THRESHOLD,
 ) -> list[dict] | None:
     """
@@ -489,27 +516,71 @@ def _process_run(
     meta = load_meta(meta_path)
     load_offset_s = float(meta.get("LOAD_OFFSET_MS", 0)) / 1000.0
 
-    # Per-run max throughput, falling back to the sweep-wide default if the
-    # run's meta.env doesn't specify one.
-    if "MAX_THROUGHPUT" in meta:
-        max_throughput = float(meta["MAX_THROUGHPUT"])
-    else:
-        max_throughput = default_max_throughput
+    # BASELINE_RPS / SPIKE_RPS / FAULT_DURATION_S are written by sweep.sh and
+    # are the actual offered request rates (req/s): BASELINE_RPS is the
+    # steady background rate, and SPIKE_RPS is the *total* target rate
+    # during the fault window (sweep.sh separately derives SPIKE_DELTA, the
+    # extra process needed on top of baseline, but the offered rate the
+    # system actually sees during the spike is SPIKE_RPS, not the delta).
+    # "RHO" is accepted as a legacy alias for BASELINE_RPS for older logs.
+    baseline_rps = float(meta.get("BASELINE_RPS", meta.get("RHO", 0)))
+    spike_rps = float(meta.get("SPIKE_RPS", 0))
+    fault_duration_s = float(meta.get("FAULT_DURATION_S", 0))
 
     # ── Latency data (shared across all servers in this run) ─────────────────
-    t_ok, lat_ok, t_fail, lat_fail = parse_latency_log_with_time(
-        run_dir / "wlgen_base.log"
-    )
-    lat_data = [(t, l, True) for t, l in zip(t_ok, lat_ok)] + [
-        (t, l, False) for t, l in zip(t_fail, lat_fail)
-    ]
+    # wlgen_proc writes one CSV per invocation via --outfile; sweep.sh names
+    # these baseline.csv (the steady background load) and spike.csv (the
+    # extra load injected on top of it for FAULT_DURATION_S seconds). Each
+    # file's elapsed-time axis starts at 0 for that process, so the spike
+    # file's times are shifted by load_offset_s to align it with the
+    # baseline's timeline.
+    (
+        t_base,
+        c_base,
+        lat_base,
+        ok_base,
+    ) = parse_wlgen_csv(run_dir / "baseline.csv")
 
-    t_ok, lat_ok, t_fail, lat_fail = parse_latency_log_with_time(
-        run_dir / "wlgen_load.log"
+    lat_data = list(
+        zip(
+            t_base.tolist(),
+            lat_base.tolist(),
+            ok_base.tolist(),
+        )
     )
-    lat_data += [(t + load_offset_s, l, True) for t, l in zip(t_ok, lat_ok)] + [
-        (t + load_offset_s, l, False) for t, l in zip(t_fail, lat_fail)
-    ]
+
+    (
+        t_spike,
+        c_spike,
+        lat_spike,
+        ok_spike,
+    ) = parse_wlgen_csv(run_dir / "spike.csv")
+
+    lat_data += list(
+        zip(
+            (t_spike + load_offset_s).tolist(),
+            lat_spike.tolist(),
+            ok_spike.tolist(),
+        )
+    )
+
+    # Determine the interval during which requests actually existed.
+    starts = []
+    completions = []
+
+    if len(t_base):
+        starts.extend(t_base.tolist())
+        completions.extend(c_base.tolist())
+
+    if len(t_spike):
+        starts.extend((t_spike + load_offset_s).tolist())
+        completions.extend((c_spike + load_offset_s).tolist())
+
+    if not starts:
+        return None
+
+    request_start_s = max(load_offset_s, min(starts))
+    request_end_s = max(completions)
 
     total_req = len(lat_data)
     failed_req = sum(1 for _, _, s in lat_data if not s)
@@ -534,8 +605,12 @@ def _process_run(
             queue_depths,
             ks_threshold=ks_threshold,
             lat_data=lat_data,
+            request_start_s=request_start_s,
+            request_end_s=request_end_s,
             load_offset_s=load_offset_s,
-            max_throughput=max_throughput,
+            baseline_rps=baseline_rps,
+            spike_rps=spike_rps,
+            fault_duration_s=fault_duration_s,
             goodput_threshold=goodput_threshold,
         )
 
@@ -560,9 +635,9 @@ def _process_run(
             {
                 "run_id": run_dir.name,
                 "server": server_tag,
-                "rho": float(meta.get("RHO", 0)),
-                "spike_rps": float(meta.get("SPIKE_RPS", 0)),
-                "fault_duration_s": float(meta.get("FAULT_DURATION_S", 0)),
+                "baseline_rps": baseline_rps,
+                "spike_rps": spike_rps,
+                "fault_duration_s": fault_duration_s,
                 "retry": int(meta.get("RETRIES", 0)),
                 "queue": int(meta.get("QUEUE", 0)),
                 "timeout": float(meta.get("TIMEOUT", 0)),
@@ -580,7 +655,6 @@ def _process_run(
 def load_sweep(
     logs_dir: Path,
     ks_threshold: float,
-    max_throughput: float | None = None,
     goodput_threshold: float = DEFAULT_GOODPUT_THRESHOLD,
 ) -> pd.DataFrame:
     run_dirs = [p for p in sorted(logs_dir.iterdir()) if p.is_dir()]
@@ -592,7 +666,6 @@ def load_sweep(
                 _process_run,
                 run_dir,
                 ks_threshold,
-                max_throughput,
                 goodput_threshold,
             ): run_dir
             for run_dir in run_dirs
@@ -617,7 +690,7 @@ def load_sweep(
 def plot_vulnerability_analysis(
     df,
     ks_threshold=DEFAULT_KS_THRESHOLD,
-    x_col="rho",
+    x_col="baseline_rps",
     y_col="fault_duration_s",
     timeout_col="timeout",
     xlabel="Requests per second",
@@ -827,23 +900,26 @@ def plot_ks_trends(
             ks_vals = np.array(row["window_ks"])
             mids = np.array(row["window_mids"])
 
-            if row["label"] == "metastable" or len(ks_vals) == 0:
+            valid = ~np.isnan(ks_vals) if len(ks_vals) else np.array([], dtype=bool)
+
+            if not valid.any():
+                # Genuinely no usable KS data (empty or all-NaN windows) — this
+                # can happen for any label, not just metastable.
                 ax.text(
                     0.5,
                     0.5,
-                    "METASTABLE FAILURE\n(no KS data)",
+                    "NO KS DATA",
                     transform=ax.transAxes,
                     ha="center",
                     va="center",
                     fontsize=10,
-                    color=color_map["metastable"],
+                    color="#888888",
                 )
-                ax.set_title(f"{row['run_id']}\nmetastable")
+                ax.set_title(f"{row['run_id']}\n{row['label']} (no data)")
                 ax.set_xlabel("Elapsed time (s)")
                 ax.set_ylabel("KS")
                 continue
 
-            valid = ~np.isnan(ks_vals)
             col = color_map[row["label"]]
             ax.plot(
                 mids[valid],
@@ -878,6 +954,125 @@ def plot_ks_trends(
         print(f"Saved {fname}")
 
 
+# ── Debug: per-window metrics dump ────────────────────────────────────────────
+def build_window_debug_df(
+    df: pd.DataFrame,
+    ks_threshold: float,
+    goodput_threshold: float,
+) -> pd.DataFrame:
+    """
+    Expand each (run, server) record's per-window arrays (window_ks,
+    goodput_ratios, failure_rates, ...) into one row per window, and attach
+    the same derived boolean flags classify_run() uses internally
+    (ks_below_threshold, ultra_low_goodput, in_tail) so it's possible to see
+    exactly *why* a run ended up with the label it got, window by window.
+
+    This is purely for debugging/inspection; it does not feed back into
+    classification, which still happens once per (run, server) inside
+    classify_run().
+    """
+    rows = []
+    for _, rec in df.iterrows():
+        window_ks = rec["window_ks"]
+        window_mids = rec["window_mids"]
+        window_los = rec.get("window_los", [np.nan] * len(window_ks))
+        window_his = rec.get("window_his", [np.nan] * len(window_ks))
+        failure_rates = rec["failure_rates"]
+        goodput_ratios = rec["goodput_ratios"]
+        n = len(window_ks)
+        lookback = rec.get("lookback", min(3, n))
+
+        for i in range(n):
+            ks = window_ks[i]
+            gr = goodput_ratios[i]
+            fr = failure_rates[i]
+            in_tail = i >= (n - lookback)
+            ks_valid = ks is not None and not (isinstance(ks, float) and np.isnan(ks))
+            ks_below_threshold = bool(ks_valid and ks < ks_threshold)
+            ultra_low_goodput = bool(gr < goodput_threshold)
+
+            rows.append(
+                {
+                    "run_id": rec["run_id"],
+                    "server": rec["server"],
+                    "label": rec["label"],
+                    "window": i,
+                    "t_lo": window_los[i],
+                    "t_mid": window_mids[i],
+                    "t_hi": window_his[i],
+                    "ks": ks,
+                    "ks_valid": ks_valid,
+                    "failure_rate": fr,
+                    "goodput_ratio": gr,
+                    "in_tail": in_tail,
+                    "ks_below_threshold": ks_below_threshold,
+                    "ultra_low_goodput": ultra_low_goodput,
+                }
+            )
+
+    return pd.DataFrame(rows)
+
+
+def print_window_debug(
+    df: pd.DataFrame,
+    ks_threshold: float,
+    goodput_threshold: float,
+    out_dir: Path | None = None,
+):
+    """
+    Print a per-window metrics table for every (run, server), and optionally
+    write it to a CSV in *out_dir* (one combined file: window_debug.csv).
+
+    Columns:
+      window              – window index (0-based)
+      t_lo / t_mid / t_hi  – window time bounds and midpoint (s)
+      ks                  – KS statistic vs pre-load baseline (NaN if too
+                            few queue samples fell in this window)
+      failure_rate        – fraction of requests in this window that failed
+      goodput_ratio       – successful req/s in this window, normalized by
+                            the rate actually offered at that time
+      in_tail             – True if this window is among the last
+                            `lookback` windows classify_run() looks at
+      ks_below_threshold  – ks_valid and ks < ks_threshold
+      ultra_low_goodput   – goodput_ratio < goodput_threshold
+
+    Only in_tail windows can actually influence the final label; the others
+    are shown for context (e.g. to see the KS/goodput trend leading up to
+    the tail).
+    """
+    debug_df = build_window_debug_df(df, ks_threshold, goodput_threshold)
+
+    if debug_df.empty:
+        print("No window-level data to debug.")
+        return
+
+    pd.set_option("display.max_rows", None)
+    pd.set_option("display.width", 160)
+    pd.set_option("display.float_format", lambda v: f"{v:0.4f}")
+
+    for (run_id, server), grp in debug_df.groupby(["run_id", "server"], sort=False):
+        label = grp["label"].iloc[0]
+        print(f"\n=== {run_id} [{server}]  →  label={label} ===")
+        cols = [
+            "window",
+            "t_lo",
+            "t_mid",
+            "t_hi",
+            "ks",
+            "ks_below_threshold",
+            "failure_rate",
+            "goodput_ratio",
+            "ultra_low_goodput",
+            "in_tail",
+        ]
+        print(grp[cols].to_string(index=False))
+
+    if out_dir is not None:
+        out_path = Path(out_dir) / "window_debug.csv"
+        debug_df.to_csv(out_path, index=False)
+        print(f"\nSaved full per-window debug table to {out_path}")
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 def _build_experiment_label(args) -> tuple[str, str]:
     """
@@ -905,17 +1100,10 @@ def main():
     ap.add_argument("--logs", default="sweep_logs")
     ap.add_argument("--ks-threshold", type=float, default=DEFAULT_KS_THRESHOLD)
     ap.add_argument(
-        "--max-throughput",
-        type=float,
-        default=DEFAULT_MAX_THROUGHPUT,
-        help="Known max system throughput (req/s), used to normalize goodput. "
-        "Overridden per-run by a MAX_THROUGHPUT field in meta.env if present.",
-    )
-    ap.add_argument(
         "--goodput-threshold",
         type=float,
         default=DEFAULT_GOODPUT_THRESHOLD,
-        help="Fraction of max throughput below which a window is 'ultra-low goodput'.",
+        help="Fraction of the offered request rate below which a window is 'ultra-low goodput'.",
     )
     ap.add_argument(
         "--queue-size",
@@ -937,6 +1125,13 @@ def main():
         default=None,
         help="Thread count for this experiment run, used to label plot titles/filenames.",
     )
+    ap.add_argument(
+        "--debug-windows",
+        action="store_true",
+        help="Print per-window KS/goodput/failure-rate metrics and derived "
+        "classification flags for every (run, server), and save them to "
+        "window_debug.csv alongside the plots.",
+    )
     args = ap.parse_args()
 
     logs_dir = Path(args.logs)
@@ -949,7 +1144,6 @@ def main():
     df = load_sweep(
         logs_dir,
         ks_threshold=args.ks_threshold,
-        max_throughput=args.max_throughput,
         goodput_threshold=args.goodput_threshold,
     )
 
@@ -965,6 +1159,14 @@ def main():
             f"stable={(grp['label']=='stable').sum()}  "
             f"vulnerable={(grp['label']=='vulnerable').sum()}  "
             f"metastable={(grp['label']=='metastable').sum()}"
+        )
+
+    if args.debug_windows:
+        print_window_debug(
+            df,
+            ks_threshold=args.ks_threshold,
+            goodput_threshold=args.goodput_threshold,
+            out_dir=Path.cwd(),
         )
 
     plot_vulnerability_analysis(

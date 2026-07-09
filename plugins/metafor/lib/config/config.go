@@ -31,14 +31,14 @@ type API struct {
 	//The processing rate is the number of requests processed per second by an API Endpoint
 	ProcessingRate     float64         `json:"processing_rate"`
 	DownstreamServices []DownstreamAPI `json:"downstream_services"`
+	Retry              int             `json:"retry"`
+	Timeout            int             `json:"timeout"`
 }
 
 type DownstreamAPI struct {
 	Source       string `json:"source"`
 	Target       string `json:"target"`
 	API          string `json:"api"`
-	Timeout      int    `json:"timeout"`
-	Retry        int    `json:"retry"`
 	BlockingType string `json:"blocking_type"`
 }
 
@@ -57,14 +57,13 @@ func LoadConfigFromByte(byteString []byte) (MetaforConfig, error) {
 func GetMaxRetryAndTimeout(cfg MetaforConfig) (maxRetry, maxTimeout int) {
 	for _, server := range cfg.Servers {
 		for _, api := range server.APIs {
-			for _, ds := range api.DownstreamServices {
-				if ds.Retry > maxRetry {
-					maxRetry = ds.Retry
-				}
-				if ds.Timeout > maxTimeout {
-					maxTimeout = ds.Timeout
-				}
+			if api.Retry > maxRetry {
+				maxRetry = api.Retry
 			}
+			if api.Timeout > maxTimeout {
+				maxTimeout = api.Timeout
+			}
+
 		}
 	}
 	return

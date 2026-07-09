@@ -23,3 +23,10 @@ examples/bbel_des/wiring/build/*
 *ptraces.json
 examples/bbel_des/wiring/find_max_tput.log
 examples/bbel_des/wiring/stats_*
+examples/bbel_des/wiring/.venv/
+examples/bbel_des/wiring/results/
+examples/bbel_des/wiring/des_sweep/
+examples/bbel_des/wiring/data/
+examples/bbel_des/wiring/plots/
+
+

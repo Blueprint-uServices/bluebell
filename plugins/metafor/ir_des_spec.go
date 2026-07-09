@@ -63,7 +63,7 @@ type desSpecTemplateArgs struct {
 }
 
 // buildDesSpecTemplateArgs walks the raw config and produces a flat,
-// already-resolved struct for the template to consume. 
+// already-resolved struct for the template to consume.
 func buildDesSpecTemplateArgs(cfg *config.MetaforConfig) *desSpecTemplateArgs {
 	// Build name -> 1-based node_id map first, since downstream resolution
 	// needs to see every server regardless of iteration order.
@@ -87,13 +87,14 @@ func buildDesSpecTemplateArgs(cfg *config.MetaforConfig) *desSpecTemplateArgs {
 				processingRate = api.ProcessingRate
 				first = false
 			}
+			if api.Timeout > maxTimeout {
+					maxTimeout = api.Timeout
+			}
+			if api.Retry > maxRetry {
+				maxRetry = api.Retry
+			}
 			for _, ds := range api.DownstreamServices {
-				if ds.Timeout > maxTimeout {
-					maxTimeout = ds.Timeout
-				}
-				if ds.Retry > maxRetry {
-					maxRetry = ds.Retry
-				}
+				
 				if id, ok := nodeIndex[ds.Target]; ok && !seenDownstream[id] {
 					seenDownstream[id] = true
 					downstreamIDs = append(downstreamIDs, id)
@@ -181,7 +182,6 @@ import argparse
 import sys
 import matplotlib
 matplotlib.use("Agg")
-
 # ── CLI arguments (values here are defaults) ─────────────────────────────────
 parser = argparse.ArgumentParser(description="Metafor DES data generation")
 parser.add_argument("--total_time",     type=float, default=1000000,
@@ -196,6 +196,10 @@ parser.add_argument("--rho_fault",      type=float, default=None,
                     help="Utilization rate during fault (default: same as rho)")
 parser.add_argument("--fault_duration", type=float, default=None,
                     help="Fault duration (s) (default: 10%% of sim_time)")
+parser.add_argument("--fault_time",     type=float, default=None,
+                    help="Absolute time (s) at which the fault begins "
+                         "(default: 45%% of sim_time, matching the prior "
+                         "hard-coded behavior)")
 parser.add_argument("--throttle",       action="store_true",
                     help="Enable token-bucket throttling")
 parser.add_argument("--ts",             type=float, default=0.9,
@@ -209,12 +213,41 @@ parser.add_argument("--dist",           type=str,   default="exp",
 parser.add_argument("--verbose",        action="store_true",
                     help="Enable verbose logging")
 args = parser.parse_args()
-
 sim_time       = args.sim_time
 rho            = args.rho
 rho_fault      = args.rho_fault if args.rho_fault is not None else rho
 fault_duration = args.fault_duration if args.fault_duration is not None else sim_time * 0.1
-fault_start    = [sim_time * 0.45, sim_time]
+
+# ── Fault onset time (s) -> normalized ratio ─────────────────────────────────
+# fault_time is accepted in seconds (same units as sim_time) so callers don't
+# have to do the ratio math themselves. We still need fault_start_ratio
+# (fault_time / sim_time) because that's what analyse_des.py's
+# --fault-start-ratio expects when it windows the pre/post-fault period, so
+# it's derived here rather than duplicated as a separate input.
+fault_time = args.fault_time if args.fault_time is not None else sim_time * 0.45
+fault_start_ratio  = fault_time / sim_time
+fault_duration_pct = fault_duration / sim_time
+
+if not (0 <= fault_time < sim_time):
+    parser.error(
+        f"--fault_time ({fault_time}) must satisfy 0 <= fault_time < "
+        f"sim_time ({sim_time})"
+    )
+if fault_time + fault_duration > sim_time:
+    print(
+        f"[warn] fault_time + fault_duration "
+        f"({fault_time + fault_duration}) exceeds sim_time ({sim_time}); "
+        f"the fault window will run past the end of the simulation.",
+        file=sys.stderr,
+    )
+if args.verbose:
+    print(
+        f"[info] fault_start_ratio={fault_start_ratio:.6f}  "
+        f"fault_duration_pct={fault_duration_pct:.6f}",
+        file=sys.stderr,
+    )
+
+fault_start = [fault_time, sim_time]
 rho_reset      = rho
 
 # ── DAG: constructed from server config ──────────────────────────────────────
@@ -223,7 +256,7 @@ dag = DAG([
     NodeConfig(
         node_id={{.NodeID}},
         threads={{.Threads}},
-        timeout={{.Timeout}},
+        timeout={{.Timeout}}/1000,
         max_retries={{.MaxRetries}},
         queue_size={{.QueueSize}},
         service_dist=ExponentialDistribution({{.ProcessingRate}}),
@@ -236,7 +269,7 @@ dag = DAG([
 
 # ── Source parameters (from config) ──────────────────────────────────────────
 runs        = 1
-queue_size  = {{.SourceTimeout}}
+queue_size  = {{.SourceArrivalRate}}
 mean_t      = 1.0 / {{.SourceArrivalRate}}
 timeout_t   = {{.SourceTimeout}}
 max_retries = {{.SourceRetry}}

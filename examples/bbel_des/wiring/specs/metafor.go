@@ -40,7 +40,7 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int, timeout int) string {
 		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
-		retries.AddRetriesWithTimeouts(spec, service_name, int64(retry), fmt.Sprintf("%ds", timeout))
+		retries.AddRetriesWithTimeouts(spec, service_name, int64(retry), fmt.Sprintf("%dms", timeout*1000))
 		opentelemetry.Instrument(spec, service_name, collector)
 		http.Deploy(spec, service_name)
 		proc_name := goproc.Deploy(spec, service_name)
