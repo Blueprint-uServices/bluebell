@@ -88,13 +88,13 @@ func buildDesSpecTemplateArgs(cfg *config.MetaforConfig) *desSpecTemplateArgs {
 				first = false
 			}
 			if api.Timeout > maxTimeout {
-					maxTimeout = api.Timeout
+				maxTimeout = api.Timeout
 			}
 			if api.Retry > maxRetry {
 				maxRetry = api.Retry
 			}
 			for _, ds := range api.DownstreamServices {
-				
+
 				if id, ok := nodeIndex[ds.Target]; ok && !seenDownstream[id] {
 					seenDownstream[id] = true
 					downstreamIDs = append(downstreamIDs, id)
@@ -282,4 +282,17 @@ data_generation(
     args.throttle, args.ts, args.ap, args.queue_type, args.dist,
     dag, args.verbose,
 )
+
+"""
+Part 2 : Training
+"""
+
+data_dir="data/" #directory containing the pkl files
+epochs=1000 # number of epochs 
+
+training(data_dir, epochs)
+#3 Estimating mixing time for all servers
+
+model_dir="models/"
+mixing_time_learned_all(model_dir)
 `

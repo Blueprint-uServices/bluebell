@@ -6,72 +6,38 @@ analyse_des.py
 Standalone script that:
   1. Walks a base directory looking for experiment subfolders (each containing
      a `data/` folder with `*_exp_results.csv` files).
-  2. Parses experiment parameters (rho, fault_duration_pct, retry, queue,
-     timeout, ...) out of each experiment's directory name.
-  3. Classifies each experiment as 'stable' / 'vulnerable' / 'metastable'
-     (Bronson et al. definitions of system states -- see classify_by_ks_trend
-     docstring below). There is no "recovering" state.
-  4. Plots a per-experiment KS-trend grid and a 2D vulnerability map, in the
-     same visual style as analyse_sweep.py's plot_ks_trends /
-     plot_vulnerability_analysis.
+  2. Reads experiment parameters (rho, rho_fault, fault_duration, sim_time,
+     fault_time, ...) out of each experiment's own `run_params.txt` file.
+  3. Classifies each experiment as 'stable' or 'vulnerable' using the KS
+     statistic between a pre‑fault and post‑fault latency window:
+        - KS < ks_threshold  → stable
+        - KS ≥ ks_threshold  → vulnerable
+  4. Enforces a monotonicity rule with KS‑drop detection:
+        - Along each dimension (rho for fixed fault_duration_pct, and vice
+          versa), the system state may only degrade.
+        - After a vulnerable point is observed, any drop in KS forces
+          metastable status.
+        - Once metastable, all higher‑parameter points become metastable.
+  5. Plots a per-experiment KS summary bar chart and a 2D vulnerability map.
 
 Usage
 -----
-    python metastability_analysis.py /path/to/experiments \
+    python analyse_des.py /path/to/experiments \
         --ks-threshold 0.1 \
-        --sim-time 1000 \
-        --fault-start-ratio 0.3 \
-        --n-windows 20 \
-        --settling-window 3 \
-        --goodput-threshold 0.5 \
+        --comparison-window 10 \
         --save-dir ./plots
-
-If --save-dir is omitted, plots are shown interactively (plt.show()).
-
-NOTE ON DIRECTORY NAMING
--------------------------
-`parse_dir_name()` below uses a generic regex that looks for tokens such as
-`rho0.7`, `rho_0.7`, `fd0.05`, `fault_duration_pct_0.05`, `retry3`,
-`queue10`, `timeout50`, etc. anywhere in the directory's basename. If your
-experiment folders use a different naming convention, adjust the
-`PARAM_PATTERNS` dict near the top of the script — everything downstream
-just consumes whatever dict comes out of `parse_dir_name()`.
-
-NOTE ON GOODPUT
-----------------
-Classification (like analyse_sweep.py) depends on a per-window "goodput
-ratio". max_throughput is assumed unknown, so goodput can't be normalized
-against any notion of system capacity -- not raw max_throughput, and not
-rho * max_throughput either, since rho is only given_throughput /
-max_throughput and so is anchored on the same unknown quantity.
-
-Instead, goodput ratio is computed directly from the data as an empirical
-success rate for each window:
-
-    successes_in_window / (successes_in_window + drops_in_window)
-
-i.e. the fraction of requests that actually arrived in that window (served
-or dropped) which were served successfully. This needs no external
-throughput knowledge and maps directly onto the Bronson et al. notion of a
-metastable failure: a persistent collapse in the fraction of offered work
-the system completes, independent of the absolute amount of that work.
-
-A window with zero arrivals is treated as goodput_ratio = 0.0 -- a total
-stall is itself a symptom of collapse, not an absence of evidence.
 """
 
 import argparse
 import glob
 import os
-import re
 import sys
 
 import numpy as np
 import pandas as pd
 import matplotlib
-
 import matplotlib.pyplot as plt
-from scipy.stats import ks_2samp, linregress
+from scipy.stats import ks_2samp
 from scipy.interpolate import griddata
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -99,20 +65,10 @@ CSV_COLUMNS = [
 ]
 
 DEFAULT_KS_THRESHOLD = 0.10
-N_WINDOWS = 20
-SETTLING_WINDOW = 3  # number of trailing windows examined for classification
-DEFAULT_GOODPUT_THRESHOLD = 0.5  # fraction of arrived requests below which a
-# window counts as "ultra-low goodput"
+DEFAULT_COMPARISON_WINDOW = 10.0
+MIN_SAMPLES = 10
 
-# Maps "token found in dir name" -> "key in the params dict".
-# Add / edit entries here if your directories encode parameters differently.
-PARAM_PATTERNS = {
-    "rho": r"rho[_=]?([0-9]*\.?[0-9]+)",
-    "fault_duration_pct": r"(?:fault_duration_pct|fd)[_=]?([0-9]*\.?[0-9]+)",
-    "retry": r"retry[_=]?([0-9]*\.?[0-9]+)",
-    "queue": r"queue[_=]?([0-9]*\.?[0-9]+)",
-    "timeout": r"timeout[_=]?([0-9]*\.?[0-9]+)",
-}
+REQUIRED_RUN_PARAMS = {"sim_time", "fault_time", "fault_duration"}
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -121,12 +77,6 @@ PARAM_PATTERNS = {
 
 
 def find_experiment_dirs(base_dir):
-    """
-    Recursively find experiment directories: any directory that contains a
-    'data' subfolder with at least one '*_exp_results.csv' file.
-    Returns the *experiment* directory (the parent of 'data'), not the
-    'data' folder itself.
-    """
     exp_dirs = []
     for root, dirs, files in os.walk(base_dir):
         if os.path.basename(root) == "data":
@@ -135,102 +85,59 @@ def find_experiment_dirs(base_dir):
     return exp_dirs
 
 
-def parse_dir_name(name):
-    """
-    Extract experiment parameters from a directory's basename using the
-    regex patterns in PARAM_PATTERNS. Returns None if nothing matched
-    (dir is presumably not an experiment dir).
-    """
-    params = {}
-    for key, pattern in PARAM_PATTERNS.items():
-        m = re.search(pattern, name, flags=re.IGNORECASE)
-        if m:
-            params[key] = float(m.group(1))
-
-    if not params:
+def load_run_params(exp_dir):
+    path = os.path.join(exp_dir, "run_params.txt")
+    if not os.path.isfile(path):
         return None
 
-    # sensible default so downstream code (which divides by fault_duration_pct)
-    # doesn't blow up if it wasn't present in the name
-    params.setdefault("fault_duration_pct", 0.01)
+    params = {}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip()
+            try:
+                params[key] = float(value)
+            except ValueError:
+                params[key] = value
 
+    if not REQUIRED_RUN_PARAMS.issubset(params.keys()):
+        missing = REQUIRED_RUN_PARAMS - params.keys()
+        print(
+            f"  Skipping {exp_dir}: run_params.txt missing required field(s): "
+            f"{', '.join(sorted(missing))}"
+        )
+        return None
+
+    # Compute fault_duration_pct if missing
+    if "fault_duration_pct" not in params:
+        if "fault_duration" in params and "sim_time" in params:
+            params["fault_duration_pct"] = (
+                params["fault_duration"] / params["sim_time"]
+            ) * 100.0
+        else:
+            params["fault_duration_pct"] = float("nan")
     return params
 
 
 # ──────────────────────────────────────────────────────────────────────────
-# Classification
+# Classification (KS only – stable vs vulnerable)
 # ──────────────────────────────────────────────────────────────────────────
 
 
 def classify_by_ks_trend(
     base_dir,
     ks_threshold,
-    sim_time,
-    fault_start_ratio,
-    n_windows=N_WINDOWS,
-    settling_window=SETTLING_WINDOW,
-    goodput_threshold=DEFAULT_GOODPUT_THRESHOLD,
+    comparison_window,
 ):
     """
-    Splits post-fault time into n_windows equal slices. For each slice,
-    computes the KS statistic between the pre-fault and that slice's latency
-    distribution, and a goodput ratio (empirical success rate, see below).
-
-    GOODPUT RATIO (capacity-free):
-    -------------------------------
-    max_throughput is assumed unknown, so goodput cannot be normalized
-    against any notion of system capacity (neither raw max_throughput, nor
-    rho * max_throughput, since rho itself is only given_throughput /
-    max_throughput -- both anchor on the same unknown quantity).
-
-    Instead, goodput ratio is defined directly from the data as the
-    empirical success rate within the window:
-
-        successes_in_window / (successes_in_window + drops_in_window)
-
-    i.e. the fraction of requests that *arrived* in that window (whether
-    served or dropped) which were actually served successfully. This
-    requires no external throughput knowledge -- it's computed purely from
-    each window's own arrivals -- and it maps directly onto the Bronson et
-    al. notion of metastable failure: a persistent collapse in the fraction
-    of offered work the system is able to complete, independent of how much
-    work that happens to be in absolute terms.
-
-    A window with zero arrivals (no requests at all in that slice) is
-    treated as goodput_ratio = 0.0 -- a total stall is itself a sign of
-    collapse, not an absence of evidence.
-
-    Classification (Bronson et al. definitions of system states, evaluated
-    over the last `settling_window` post-fault windows):
-
-        - metastable : ANY of the last `settling_window` windows has a
-                       goodput ratio below goodput_threshold. This is the
-                       metastable failure state itself -- a permanent
-                       overload with ultra-low goodput that (per Bronson et
-                       al.) persists even after the triggering fault has
-                       been removed. That's why we look at the tail end of
-                       the post-fault period rather than at its peak.
-
-        - stable     : no window in the tail has ultra-low goodput, AND at
-                       least one of those windows' KS statistic is below
-                       ks_threshold -- i.e. the latency distribution has
-                       settled back to the pre-fault baseline. A stable
-                       system is one under a low enough load that it
-                       recovers fully from temporary overloads.
-
-        - vulnerable : no window in the tail has ultra-low goodput, but
-                       every one of those windows' KS statistic is at or
-                       above ks_threshold -- the system is handling the
-                       (post-fault) load without its goodput collapsing,
-                       but its latency distribution never returns to the
-                       pre-fault baseline, so it remains a candidate for
-                       being tipped into a metastable failure by a future
-                       trigger.
-
-    There is no "recovering" state: whether the KS trend happens to be
-    trending down or not, a system that hasn't (yet) shown a
-    baseline-matching window in the observed tail is classified as
-    vulnerable, not as provisionally recovering.
+    Computes a single KS statistic per experiment (pre‑ vs post‑fault window).
+    Assigns initial label:
+        - vulnerable if KS >= ks_threshold
+        - stable   otherwise
+    No initial metastable label is assigned; that is handled by monotonicity.
     """
     results = []
 
@@ -240,26 +147,38 @@ def classify_by_ks_trend(
         return pd.DataFrame(results)
 
     for d in exp_dirs:
-        params = parse_dir_name(os.path.basename(d))
+        params = load_run_params(d)
         if params is None:
             continue
 
-        fd_pct = params.get("fault_duration_pct", 0.01)
-        fault_start = fault_start_ratio * sim_time
-        fault_end = fault_start + fd_pct * sim_time
-        post_total = sim_time - fault_end
+        sim_time = params["sim_time"]
+        fault_start = params["fault_time"]
+        fault_end = fault_start + params["fault_duration"]
 
-        if post_total <= 0:
-            print(f"  Skipping {d}: fault window covers entire sim_time")
+        pre_lo, pre_hi = 0.0, comparison_window
+        post_lo, post_hi = sim_time - comparison_window, sim_time
+
+        if pre_hi > fault_start:
+            print(
+                f"  Skipping {d}: comparison_window={comparison_window} makes the "
+                f"pre-fault window [0, {pre_hi}) overlap fault_time={fault_start}"
+            )
             continue
 
-        window_size = post_total / n_windows
+        if post_lo < fault_end:
+            print(
+                f"  Skipping {d}: comparison_window={comparison_window} makes the "
+                f"post-fault window [{post_lo}, {post_hi}] overlap the fault period "
+                f"ending at {fault_end}"
+            )
+            continue
 
         data_dir = os.path.join(d, "data")
         if not os.path.isdir(data_dir):
+            print(f"  Skipping {d}: no data/ directory")
             continue
 
-        all_t, all_lat, all_dropped = [], [], []
+        all_t, all_lat = [], []
         for f in glob.glob(os.path.join(data_dir, "*_exp_results.csv")):
             try:
                 df = pd.read_csv(
@@ -288,100 +207,56 @@ def classify_by_ks_trend(
                 ]
 
                 df[numeric_cols] = df[numeric_cols].apply(
-                    pd.to_numeric,
-                    errors="coerce",
+                    pd.to_numeric, errors="coerce"
                 )
-
                 df = df.dropna(subset=["timestamp", "latency"])
 
                 all_t.extend(df["timestamp"].to_numpy(dtype=float))
                 all_lat.extend(df["latency"].to_numpy(dtype=float))
-                all_dropped.extend(df["dropped"].fillna(0).to_numpy(dtype=float))
             except Exception as e:
                 print(f"  Warning: {f}: {e}")
 
         t = np.array(all_t)
         lat = np.array(all_lat)
-        dropped = (
-            pd.to_numeric(pd.Series(all_dropped), errors="coerce").fillna(0).to_numpy()
-            > 0
-        )
-        success = ~dropped
 
-        pre = lat[t < fault_start]
+        pre_mask = (t >= pre_lo) & (t < pre_hi)
+        post_mask = (t >= post_lo) & (t <= post_hi)
 
-        if len(pre) < 10:
-            continue
+        pre = lat[pre_mask]
+        post = lat[post_mask]
 
-        # ── compute KS + goodput for each post-fault window ─────────────
-        window_ks = []
-        window_mids = []
-        goodput_ratios = []
-        for i in range(n_windows):
-            w_start = fault_end + i * window_size
-            w_end = fault_end + (i + 1) * window_size
-            mask = (t >= w_start) & (t < w_end)
-            post_w = lat[mask]
-
-            if len(post_w) < 10:
-                window_ks.append(np.nan)
-            else:
-                ks, _ = ks_2samp(pre, post_w)
-                window_ks.append(ks)
-            window_mids.append((w_start + w_end) / 2)
-
-            successes = success[mask].sum()
-            drops = dropped[mask].sum()
-            arrivals = successes + drops
-            gr = (successes / arrivals) if arrivals > 0 else 0.0
-            goodput_ratios.append(gr)
-
-        window_ks = np.array(window_ks)
-        window_mids = np.array(window_mids)
-        goodput_ratios = np.array(goodput_ratios)
-        valid = ~np.isnan(window_ks)
-
-        if valid.sum() < 2:
-            continue
-
-        # ── classify on the last `settling_window` windows ──────────────
-        lookback = min(settling_window, len(window_ks))
-        ks_tail = window_ks[-lookback:]
-        goodput_tail = goodput_ratios[-lookback:]
-
-        if np.any(goodput_tail < goodput_threshold):
-            label = "metastable"
-        else:
-            ks_tail_valid = ks_tail[~np.isnan(ks_tail)]
-            settled_to_baseline = (
-                np.any(ks_tail_valid < ks_threshold) if len(ks_tail_valid) else False
+        if len(pre) < MIN_SAMPLES:
+            print(
+                f"  Skipping {d}: only {len(pre)} pre-fault samples in "
+                f"[{pre_lo}, {pre_hi}) (need >= {MIN_SAMPLES})"
             )
-            label = "stable" if settled_to_baseline else "vulnerable"
+            continue
 
-        # Informational fields (not used for classification)
-        final_ks = window_ks[valid][-1]
-        last_ks_for_slope = window_ks[valid][-settling_window:]
-        tail_slope = (
-            linregress(np.arange(len(last_ks_for_slope)), last_ks_for_slope)[0]
-            if len(last_ks_for_slope) >= 2
-            else 0.0
-        )
-        overall_slope = (
-            linregress(np.where(valid)[0], window_ks[valid])[0]
-            if valid.sum() >= 2
-            else 0.0
-        )
+        if len(post) < MIN_SAMPLES:
+            print(
+                f"  Skipping {d}: only {len(post)} post-fault samples in "
+                f"[{post_lo}, {post_hi}] (need >= {MIN_SAMPLES})"
+            )
+            continue
+
+        ks, _ = ks_2samp(pre, post)
+
+        # Single threshold: KS < threshold → stable, else vulnerable
+        label = "vulnerable" if ks >= ks_threshold else "stable"
 
         results.append(
             {
                 **params,
+                "exp_dir": d,
                 "label": label,
-                "final_ks": final_ks,
-                "tail_slope": tail_slope,
-                "overall_slope": overall_slope,
-                "window_ks": window_ks.tolist(),
-                "window_mids": window_mids.tolist(),
-                "goodput_ratios": goodput_ratios.tolist(),
+                "ks": ks,
+                "n_pre": len(pre),
+                "n_post": len(post),
+                "comparison_window": comparison_window,
+                "pre_lo": pre_lo,
+                "pre_hi": pre_hi,
+                "post_lo": post_lo,
+                "post_hi": post_hi,
                 "fault_start": fault_start,
                 "fault_end": fault_end,
             }
@@ -391,82 +266,141 @@ def classify_by_ks_trend(
 
 
 # ──────────────────────────────────────────────────────────────────────────
-# Plot 1: per-experiment KS trend grid
+# Monotonicity enforcement (with KS‑drop rule)
 # ──────────────────────────────────────────────────────────────────────────
 
 
-def plot_ks_trends(df_results, ks_threshold, save_path=None):
+def enforce_monotonicity(df):
     """
-    One subplot per experiment showing the KS trajectory over post-fault
-    windows. Coloured by classification: green=stable, orange=vulnerable,
-    red=metastable. The real KS curve is plotted regardless of label --
-    including for experiments classified metastable, since a metastable
-    label is driven by collapsed goodput, not by the absence of a KS trend,
-    and that trend is still informative to see. A "METASTABLE FAILURE
-    (no KS data)" placeholder is shown only when there's no usable KS data
-    at all (e.g. every window had too few samples).
+    After initial classification (stable / vulnerable), enforce that system
+    state only degrades as rho or fault_duration_pct increases.
+
+    Rules:
+      - The first point is taken as-is.
+      - If the current point is stable but a vulnerable or metastable state has
+        been seen earlier, it is promoted to that worse state.
+      - After a vulnerable point has been observed, a drop in KS (current KS <
+        previous KS) forces the current point to metastable, regardless of its
+        original label.
+      - Once metastable, all further points become metastable.
+
+    The process is applied independently along each dimension (fixed y, varying
+    x; and fixed x, varying y). The second pass may further promote labels.
     """
+    if df.empty:
+        return df
+
+    df = df.copy()
+    x_col, y_col = "rho", "fault_duration_pct"
+    required_cols = {x_col, y_col, "label", "ks"}
+    if not required_cols.issubset(df.columns):
+        print("Warning: required columns for monotonicity not found; skipping.")
+        return df
+
+    rank = {"stable": 0, "vulnerable": 1, "metastable": 2}
+
+    def propagate(group_df, sort_col):
+        sorted_group = group_df.sort_values(sort_col)
+        worst_rank = 0  # stable initially
+        prev_ks = None
+
+        for idx in sorted_group.index:
+            current_ks = df.at[idx, "ks"]
+            current_label = df.at[idx, "label"]
+            current_rank = rank[current_label]
+
+            # If already metastable, propagate indefinitely
+            if worst_rank == 2:
+                df.at[idx, "label"] = "metastable"
+                prev_ks = current_ks
+                continue
+
+            # KS‑drop rule: after seeing vulnerable (worst_rank >= 1),
+            # any drop in KS forces metastable
+            if worst_rank >= 1 and prev_ks is not None and current_ks < prev_ks:
+                df.at[idx, "label"] = "metastable"
+                worst_rank = 2
+                prev_ks = current_ks
+                continue
+
+            # Otherwise, ensure we don't improve beyond the worst seen so far
+            if current_rank < worst_rank:
+                df.at[idx, "label"] = "vulnerable" if worst_rank == 1 else "stable"
+                current_label = df.at[idx, "label"]
+                current_rank = rank[current_label]
+
+            # Update worst state based on (possibly forced) label
+            if current_rank > worst_rank:
+                worst_rank = current_rank
+
+            prev_ks = current_ks
+
+    # Apply along x-axis (fixed fault_duration_pct, increasing rho)
+    for _, group in df.groupby(y_col):
+        propagate(group, x_col)
+
+    # Apply along y-axis (fixed rho, increasing fault_duration_pct)
+    for _, group in df.groupby(x_col):
+        propagate(group, y_col)
+
+    return df
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Plotting
+# ──────────────────────────────────────────────────────────────────────────
+
+
+def plot_ks_summary(df_results, ks_threshold, save_path=None):
     color_map = {"stable": "#2ecc71", "vulnerable": "#e67e22", "metastable": "#e74c3c"}
 
     n = len(df_results)
     if n == 0:
-        print("No experiments to plot (plot_ks_trends).")
+        print("No experiments to plot (plot_ks_summary).")
         return
 
-    ncols = min(3, n)
-    nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(
-        nrows, ncols, figsize=(5 * ncols, 3.5 * nrows), squeeze=False
-    )
-    axes_flat = axes.flatten()
+    df_sorted = df_results.sort_values(
+        ["label"]
+        + [c for c in ["rho", "fault_duration_pct"] if c in df_results.columns]
+    ).reset_index(drop=True)
 
-    for ax, (_, row) in zip(axes_flat, df_results.iterrows()):
-        ks_vals = np.array(row["window_ks"])
-        mids = np.array(row["window_mids"])
-
+    labels = []
+    for _, row in df_sorted.iterrows():
         name_bits = []
-        for key in ("rho", "fault_duration_pct", "retry", "timeout", "queue"):
+        for key in ("rho", "rho_fault", "fault_duration_pct", "fault_duration"):
             if key in row and pd.notna(row[key]):
-                name_bits.append(f"{key}={row[key]}")
-        exp_name = "  ".join(name_bits)
+                val = row[key]
+                name_bits.append(
+                    f"{key}={val:g}" if isinstance(val, float) else f"{key}={val}"
+                )
+        labels.append(
+            "\n".join(name_bits) if name_bits else str(row.get("exp_dir", ""))
+        )
 
-        col = color_map[row["label"]]
-        valid = ~np.isnan(ks_vals) if len(ks_vals) else np.array([], dtype=bool)
+    colors = [color_map[lbl] for lbl in df_sorted["label"]]
 
-        if valid.sum() == 0:
-            ax.text(
-                0.5,
-                0.5,
-                "METASTABLE FAILURE\n(no KS data)",
-                transform=ax.transAxes,
-                ha="center",
-                va="center",
-                fontsize=10,
-                color=color_map["metastable"],
-            )
-            ax.set_title(f"{exp_name}\n{row['label']}", fontsize=8)
-        else:
-            ax.plot(mids[valid], ks_vals[valid], color=col, lw=2, marker="o")
-            ax.axhline(ks_threshold, color="#c0392b", linestyle="--", lw=1.2)
-            ax.set_title(
-                f"{exp_name}\n{row['label']} (KS={row['final_ks']:.3f})",
-                fontsize=8,
-            )
+    fig_width = max(8, 0.6 * n)
+    fig, ax = plt.subplots(figsize=(fig_width, 6))
+    ax.bar(range(n), df_sorted["ks"], color=colors)
 
-        ax.set_xlabel("Simulation time")
-        ax.set_ylabel("KS statistic")
+    ax.axhline(
+        ks_threshold,
+        color="#e67e22",
+        linestyle="--",
+        lw=1.2,
+        label=f"KS threshold (stable/vulnerable) = {ks_threshold}",
+    )
 
-    for ax in axes_flat[n:]:
-        ax.set_visible(False)
-
-    fig.suptitle(
-        f"KS Trends  (threshold={ks_threshold},  "
+    ax.set_xticks(range(n))
+    ax.set_xticklabels(labels, rotation=90, fontsize=7)
+    ax.set_ylabel("KS statistic (pre-fault vs post-fault comparison window)")
+    ax.set_title(
+        f"KS Summary  (threshold={ks_threshold},  "
         f'stable={(df_results["label"] == "stable").sum()}  '
         f'vulnerable={(df_results["label"] == "vulnerable").sum()}  '
-        f'metastable={(df_results["label"] == "metastable").sum()})',
-        fontsize=11,
-        y=1.02,
+        f'metastable={(df_results["label"] == "metastable").sum()})'
     )
+    ax.legend(loc="upper right")
     plt.tight_layout()
 
     if save_path:
@@ -480,29 +414,17 @@ def plot_ks_trends(df_results, ks_threshold, save_path=None):
         c
         for c in [
             "rho",
+            "rho_fault",
+            "fault_duration",
             "fault_duration_pct",
-            "retry",
-            "timeout",
-            "queue",
-            "final_ks",
-            "tail_slope",
-            "overall_slope",
+            "ks",
+            "n_pre",
+            "n_post",
             "label",
         ]
         if c in df_results.columns
     ]
-    print(
-        df_results[cols]
-        .sort_values(
-            ["label"] + [c for c in ["rho", "fault_duration_pct"] if c in cols]
-        )
-        .to_string(index=False)
-    )
-
-
-# ──────────────────────────────────────────────────────────────────────────
-# Plot 2: 2D vulnerability map
-# ──────────────────────────────────────────────────────────────────────────
+    print(df_sorted[cols].to_string(index=False))
 
 
 def plot_vulnerability_analysis(
@@ -510,23 +432,17 @@ def plot_vulnerability_analysis(
     ks_threshold,
     x_col="rho",
     y_col="fault_duration_pct",
-    timeout_col="timeout",
+    split_col="rho_fault",
     xlabel="ρ (utilization)",
     ylabel="Trigger Duration (fault duration %)",
     title="Metastability Vulnerability Analysis",
     save_dir=None,
 ):
-    """
-    Renders the stable / vulnerable / metastable regions as solid filled
-    blocks with dashed black boundary curves and bold labels drawn directly
-    on the regions (no legend, no per-point scatter markers) -- one plot per
-    distinct timeout value found in the data.
-    """
     required = {"label", x_col, y_col}
     if not required.issubset(df.columns):
         raise ValueError(f"df must contain columns: {required}")
 
-    has_timeout = timeout_col in df.columns
+    has_split = split_col is not None and split_col in df.columns
 
     label_map = {"stable": 0.0, "vulnerable": 1.0, "metastable": 2.0}
     region_colors = {
@@ -550,22 +466,21 @@ def plot_vulnerability_analysis(
     df = df.copy()
     df["_label_num"] = df["label"].map(label_map)
 
-    if has_timeout:
-        timeout_values = sorted(df[timeout_col].dropna().unique())
+    if has_split:
+        split_values = sorted(df[split_col].dropna().unique())
     else:
-        timeout_values = [None]
+        split_values = [None]
 
     def _pad(a, frac=0.05, fallback=0.01):
         d = a.max() - a.min()
         return d * frac if d > 0 else fallback
 
-    for timeout_val in timeout_values:
-
-        if timeout_val is not None:
-            plot_df = df[df[timeout_col] == timeout_val].copy()
+    for split_val in split_values:
+        if split_val is not None:
+            plot_df = df[df[split_col] == split_val].copy()
             if plot_df.empty:
                 continue
-            current_title = f"{title} — timeout={timeout_val:.0f}"
+            current_title = f"{title} — {split_col}={split_val:g}"
         else:
             plot_df = df.copy()
             current_title = title
@@ -592,8 +507,8 @@ def plot_vulnerability_analysis(
                 continue
 
         fig, ax = plt.subplots(figsize=(10, 6.5))
-
         ax.contourf(GR, GFD, Z, levels=fill_levels, colors=fill_colors)
+
         for lvl in boundary_levels:
             if Z.min() < lvl < Z.max():
                 ax.contour(
@@ -606,7 +521,6 @@ def plot_vulnerability_analysis(
                     linestyles="--",
                 )
 
-        # Bold region labels placed at each region's centroid.
         for lbl_str, num in label_map.items():
             region_mask = Z == num
             if not region_mask.any():
@@ -632,7 +546,7 @@ def plot_vulnerability_analysis(
         plt.tight_layout()
 
         if save_dir:
-            suffix = f"_timeout{timeout_val:.0f}" if timeout_val is not None else ""
+            suffix = f"_{split_col}{split_val:g}" if split_val is not None else ""
             save_path = os.path.join(save_dir, f"vulnerability_map{suffix}.png")
             fig.savefig(save_path, dpi=150)
             print(f"Saved: {save_path}")
@@ -648,55 +562,26 @@ def plot_vulnerability_analysis(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Classify experiments by post-fault KS-statistic/goodput trend and "
-        "plot a metastability vulnerability map."
+        description="Classify experiments using a single KS threshold and enforce "
+        "monotonic degradation with KS‑drop detection."
     )
-    parser.add_argument(
-        "base_dir", help="Directory to recursively search for experiments."
-    )
+    parser.add_argument("base_dir")
     parser.add_argument(
         "--ks-threshold",
         type=float,
         default=DEFAULT_KS_THRESHOLD,
-        help=f"KS statistic below which a window matches the pre-fault baseline "
+        help=f"KS below which tail matches pre-fault baseline (stable). "
         f"(default: {DEFAULT_KS_THRESHOLD})",
     )
     parser.add_argument(
-        "--sim-time",
+        "--comparison-window",
         type=float,
-        default=1000.0,
-        help="Total simulation time per experiment, in the same units as 'timestamp' (default: 1000)",
+        default=DEFAULT_COMPARISON_WINDOW,
+        help="Seconds of latency samples from each end of the run "
+        f"(default: {DEFAULT_COMPARISON_WINDOW}).",
     )
-    parser.add_argument(
-        "--fault-start-ratio",
-        type=float,
-        default=0.3,
-        help="Fraction of sim_time at which the fault begins (default: 0.3)",
-    )
-    parser.add_argument(
-        "--n-windows",
-        type=int,
-        default=N_WINDOWS,
-        help=f"Number of equal post-fault time slices (default: {N_WINDOWS})",
-    )
-    parser.add_argument(
-        "--settling-window",
-        type=int,
-        default=SETTLING_WINDOW,
-        help=f"Number of trailing windows examined for classification (default: {SETTLING_WINDOW})",
-    )
-    parser.add_argument(
-        "--goodput-threshold",
-        type=float,
-        default=DEFAULT_GOODPUT_THRESHOLD,
-        help=f"Fraction of arrived requests below which a window is 'ultra-low goodput' "
-        f"(default: {DEFAULT_GOODPUT_THRESHOLD})",
-    )
-    parser.add_argument(
-        "--save-dir",
-        default=None,
-        help="If given, save plots as PNGs here instead of showing them interactively.",
-    )
+    parser.add_argument("--split-col", default="rho_fault")
+    parser.add_argument("--save-dir", default=None)
     args = parser.parse_args()
 
     if args.save_dir:
@@ -704,51 +589,49 @@ def main():
         os.makedirs(args.save_dir, exist_ok=True)
 
     print(f"Classifying experiments under: {args.base_dir}")
-    df_trends = classify_by_ks_trend(
+    df_raw = classify_by_ks_trend(
         base_dir=args.base_dir,
         ks_threshold=args.ks_threshold,
-        sim_time=args.sim_time,
-        fault_start_ratio=args.fault_start_ratio,
-        n_windows=args.n_windows,
-        settling_window=args.settling_window,
-        goodput_threshold=args.goodput_threshold,
+        comparison_window=args.comparison_window,
     )
 
-    print(f"Found {len(df_trends)} experiments.")
-    if len(df_trends) == 0:
-        print(
-            "No experiments found. Check base_dir and PARAM_PATTERNS / parse_dir_name()."
-        )
+    print(f"Found {len(df_raw)} experiments before monotonicity enforcement.")
+    df_results = enforce_monotonicity(df_raw)
+
+    if len(df_results) == 0:
+        print("No experiments found.")
         sys.exit(0)
 
     cols = [
         c
         for c in [
             "rho",
+            "rho_fault",
+            "fault_duration",
             "fault_duration_pct",
-            "timeout",
-            "queue",
-            "final_ks",
-            "tail_slope",
+            "ks",
             "label",
         ]
-        if c in df_trends.columns
+        if c in df_results.columns
     ]
-    print(df_trends[cols].to_string(index=False))
+    print(df_results[cols].to_string(index=False))
 
-    ks_trend_path = (
-        os.path.join(args.save_dir, "ks_trends.png") if args.save_dir else None
+    ks_summary_path = (
+        os.path.join(args.save_dir, "ks_summary.png") if args.save_dir else None
     )
-    plot_ks_trends(df_trends, ks_threshold=args.ks_threshold, save_path=ks_trend_path)
+    plot_ks_summary(
+        df_results,
+        ks_threshold=args.ks_threshold,
+        save_path=ks_summary_path,
+    )
 
+    split_col = args.split_col if args.split_col else None
     plot_vulnerability_analysis(
-        df_trends,
+        df_results,
         ks_threshold=args.ks_threshold,
         x_col="rho",
         y_col="fault_duration_pct",
-        xlabel="ρ (utilization)",
-        ylabel="Trigger Duration (fault duration %)",
-        title="Metastability Vulnerability Analysis — varying timeout",
+        split_col=split_col,
         save_dir=args.save_dir,
     )
 

@@ -22,7 +22,7 @@ import (
 var (
 	procNamesFile = flag.String("proc-file", "proc.txt", "File to write process names to")
 	flagThreads   = flag.Uint("threads", 1, "Worker pool thread count per service")
-	flagQueue     = flag.Uint("queue", 16000, "Worker pool queue size per service")
+	flagQueue     = flag.Uint("queue", 100, "Worker pool queue size per service")
 	flagRetries   = flag.Int("retries", 1, "Max retry attempts per RPC call")
 	flagTimeout   = flag.Int("timeout", 1, "Per-call timeout in seconds")
 )

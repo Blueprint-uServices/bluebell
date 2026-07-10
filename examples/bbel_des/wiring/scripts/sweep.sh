@@ -93,7 +93,7 @@ for TIMEOUT in $TIMEOUT_LIST; do
         echo "▶ $RUN_ID"
 
         BASELINE_START=$(date +%s%3N)
-        BASELINE_DR=$(( TOTAL_DURATION + FD ))
+        BASELINE_DR=$((TOTAL_DURATION))
         "$WLGEN" \
             --outfile "$RUN_DIR/baseline.csv" \
             --duration  "${BASELINE_DR}s"\
