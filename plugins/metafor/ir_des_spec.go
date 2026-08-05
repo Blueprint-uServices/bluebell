@@ -212,6 +212,8 @@ parser.add_argument("--dist",           type=str,   default="exp",
                     help="Inter-arrival distribution")
 parser.add_argument("--verbose",        action="store_true",
                     help="Enable verbose logging")
+parser.add_argument("--measure_mixing_time", action="store_true", help="Enable measurement of mixing time using koopman autoencoders")
+
 args = parser.parse_args()
 sim_time       = args.sim_time
 rho            = args.rho
@@ -286,13 +288,13 @@ data_generation(
 """
 Part 2 : Training
 """
+if args.measure_mixing_time:
+    data_dir="data/" #directory containing the pkl files
+    epochs=1000 # number of epochs 
 
-data_dir="data/" #directory containing the pkl files
-epochs=1000 # number of epochs 
+    training(data_dir, epochs)
+    # 3 Estimating mixing time for all servers
 
-training(data_dir, epochs)
-#3 Estimating mixing time for all servers
-
-model_dir="models/"
-mixing_time_learned_all(model_dir)
+    model_dir="models/"
+    mixing_time_learned_all(model_dir)
 `

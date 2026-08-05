@@ -1,14 +1,68 @@
 #!/bin/bash
+# sweep.sh – runs the parameter sweep
+# Usage: sweep.sh [-s source_dir] [-r results_dir]
+#
+# -s : path to the Go source tree (main.go, go.mod, etc.)
+# -r : where to write all output (default: $BLUEBELL_ROOT/results)
+#
+# This script is normally called by bluebell_run.sh, but can be used stand‑alone.
 set -euo pipefail
 
-# ── BASE_DIR ──────────────────────────────────────────────────────────────────
-# Use BASE_DIR from environment if set; otherwise default to script location.
-if [ -z "${BASE_DIR:-}" ]; then
-    BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ── Resolve locations ─────────────────────────────────────────────────────
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BLUEBELL_ROOT="${BLUEBELL_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+
+# Defaults
+SOURCE_DIR="$BLUEBELL_ROOT"
+RESULTS_DIR="$BLUEBELL_ROOT/results"
+
+# Parse arguments
+while getopts "s:r:" opt; do
+  case $opt in
+    s) SOURCE_DIR="$OPTARG" ;;
+    r) RESULTS_DIR="$OPTARG" ;;
+    *) echo "Usage: $0 [-s source_dir] [-r results_dir]" >&2; exit 1 ;;
+  esac
+done
+shift $((OPTIND-1))
+
+# Validate source
+if [ ! -d "$SOURCE_DIR" ]; then
+    echo "ERROR: Source directory does not exist: $SOURCE_DIR" >&2
+    exit 1
+fi
+if [ ! -f "$SOURCE_DIR/main.go" ]; then
+    echo "ERROR: main.go not found in $SOURCE_DIR. Use -s to specify the correct Go project path." >&2
+    exit 1
 fi
 
+# Create results subdirectories
+mkdir -p "$RESULTS_DIR/sweep_logs" "$RESULTS_DIR/processed_sweeps"
 
-# If PEAK_THROUGHPUT is set, generate RPS lists from it.
+export SOURCE_DIR RESULTS_DIR BLUEBELL_ROOT
+
+# ── Parameters (can be overridden by environment) ─────────────────
+FAULT_DURATIONS="${FAULT_DURATIONS:-10 20 30}"
+RETRY_LIST="${RETRY_LIST:-1}"
+QUEUE_LIST="${QUEUE_LIST:-100}"
+TIMEOUT_LIST="${TIMEOUT_LIST:-1}"
+KS_THRESHOLD="${KS_THRESHOLD:-0.1}"
+THREADS="${THREADS:-1}"
+BASELINE_PERCENTS="${BASELINE_PERCENTS:-10 20 30 40 50}"
+SPIKE_PERCENTS="${SPIKE_PERCENTS:-150}"
+BASELINE_WARMUP="${BASELINE_WARMUP:-60}"
+BASELINE_TAIL="${BASELINE_TAIL:-60}"
+TOTAL_DURATION=$(( BASELINE_WARMUP + BASELINE_TAIL ))
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+LOGS_DIR="$RESULTS_DIR/sweep_logs"
+PROCESSED_DIR="$RESULTS_DIR/processed_sweeps/${TIMESTAMP}"
+VENV_PYTHON=".venv/bin/python3"
+
+# wlgen binary from the source tree build
+OUTPUT_DIR="${OUTPUT_DIR:-build}"
+WLGEN="$SOURCE_DIR/$OUTPUT_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+
+# Generate RPS lists from PEAK_THROUGHPUT if available
 if [ -n "${PEAK_THROUGHPUT:-}" ]; then
     BASELINE_RPS_LIST=""
     for p in $BASELINE_PERCENTS; do
@@ -16,7 +70,6 @@ if [ -n "${PEAK_THROUGHPUT:-}" ]; then
         BASELINE_RPS_LIST+="$rps "
     done
     BASELINE_RPS_LIST="${BASELINE_RPS_LIST% }"
-
     SPIKE_RPS_LIST=""
     for p in $SPIKE_PERCENTS; do
         rps=$(( PEAK_THROUGHPUT * p / 100 ))
@@ -28,8 +81,8 @@ else
     SPIKE_RPS_LIST="${SPIKE_RPS_LIST:-903}"
 fi
 
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv "$BLUEBELL_ROOT/.venv"
+source "$BLUEBELL_ROOT/.venv/bin/activate"
 "$VENV_PYTHON" -m pip install -q matplotlib scipy numpy pandas
 
 mkdir -p "$LOGS_DIR"
@@ -45,32 +98,31 @@ for RETRIES in $RETRY_LIST; do
 for QUEUE in $QUEUE_LIST; do
 for TIMEOUT in $TIMEOUT_LIST; do
 
-    cd "$BASE_DIR"
+    cd "$SOURCE_DIR"
     rm -rf "$OUTPUT_DIR"
 
     go run main.go -o "$OUTPUT_DIR" \
-        -w "$SPEC" \
+        -w "${SPEC:-metafor}" \
         --threads "$THREADS" \
         --queue "$QUEUE" \
         --retries "$RETRIES" \
         --timeout "$TIMEOUT"
 
-    cp "$BASE_DIR/$OUTPUT_DIR/.local.env" "$BASE_DIR/$OUTPUT_DIR/docker/.env"
+    cp "$SOURCE_DIR/$OUTPUT_DIR/.local.env" "$SOURCE_DIR/$OUTPUT_DIR/docker/.env"
 
     docker rm $(docker stop $(docker ps -aq)) 2>/dev/null || true
-    docker compose -f "$BASE_DIR/$OUTPUT_DIR/docker/docker-compose.yml" up --build -d
+    docker compose -f "$SOURCE_DIR/$OUTPUT_DIR/docker/docker-compose.yml" up --build -d
 
     # Refresh wlgen path if not supplied externally.
     if [ -z "${WGEN_BIN:-}" ]; then
-        WLGEN="$BASE_DIR/$OUTPUT_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+        WLGEN="$SOURCE_DIR/$OUTPUT_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
     fi
     echo "WLGEN ${WLGEN}"
 
     for BASELINE_RPS in $BASELINE_RPS_LIST; do
     for SPIKE_RPS in $SPIKE_RPS_LIST; do
     for FD in $FAULT_DURATIONS; do
-        
-        
+
         SPIKE_DELTA=$((SPIKE_RPS - BASELINE_RPS))
 
         if [ "$SPIKE_DELTA" -le 0 ]; then
@@ -79,15 +131,15 @@ for TIMEOUT in $TIMEOUT_LIST; do
         fi
 
         docker rm $(docker stop $(docker ps -aq)) 2>/dev/null || true
-        docker compose -f "$BASE_DIR/$OUTPUT_DIR/docker/docker-compose.yml" up -d
+        docker compose -f "$SOURCE_DIR/$OUTPUT_DIR/docker/docker-compose.yml" up -d
         sleep 5
 
         set -a
-        . "$BASE_DIR/$OUTPUT_DIR/.local.env"
+        . "$SOURCE_DIR/$OUTPUT_DIR/.local.env"
         set +a
 
         RUN_ID="rho${BASELINE_RPS}_spike${SPIKE_RPS}_fd${FD}_r${RETRIES}_q${QUEUE}_t${TIMEOUT}"
-        RUN_DIR="$BASE_DIR/$LOGS_DIR/$RUN_ID"
+        RUN_DIR="$LOGS_DIR/$RUN_ID"
         mkdir -p "$RUN_DIR"
 
         echo "▶ $RUN_ID"
@@ -111,20 +163,12 @@ for TIMEOUT in $TIMEOUT_LIST; do
             --tput "$SPIKE_DELTA" \
             >"$RUN_DIR/spike.log" 2>&1 &
 
-        
-
         sleep "$BASELINE_TAIL"
 
         for ctr in $(docker ps --format '{{.Names}}' | grep 'server'); do
             docker logs "$ctr" 2>&1 | grep LOG > "$RUN_DIR/queue_${ctr}.log" || true
         done
 
-        # BASELINE_RPS and SPIKE_RPS are the actual offered request rates
-        # (req/s): BASELINE_RPS is the steady background rate throughout the
-        # run, and SPIKE_RPS is the *total* target rate during the fault
-        # window (SPIKE_DELTA above is just the extra wlgen process needed
-        # on top of the baseline process to reach that total -- the analysis
-        # script normalizes goodput against SPIKE_RPS, not SPIKE_DELTA).
         cat > "$RUN_DIR/meta.env" <<EOF
 BASELINE_RPS=$BASELINE_RPS
 SPIKE_RPS=$SPIKE_RPS
@@ -147,17 +191,17 @@ done
 done
 
 mkdir -p "$PROCESSED_DIR/logs"
+cp -r "$LOGS_DIR/." "$PROCESSED_DIR/logs/"
 
-cp -r "$BASE_DIR/$LOGS_DIR/." "$PROCESSED_DIR/logs/"
+cd 
 
-cd "$PROCESSED_DIR"
-
-"$VENV_PYTHON" "$ANALYSIS_SCRIPT" \
-    --logs logs \
+"$VENV_PYTHON" analyse_sweep.py \
+    --input-dir "$PROCESSED_DIR/logs" \
     --ks-threshold "$KS_THRESHOLD" \
     --goodput-threshold 0.5\
+    --output-dir "$PROCESSED_DIR/analysis"
     --debug-windows
-cd "$BASE_DIR"
+cd "$BLUEBELL_ROOT"
 
 cat > "$PROCESSED_DIR/sweep_params.txt" <<EOF
 Sweep run: $TIMESTAMP

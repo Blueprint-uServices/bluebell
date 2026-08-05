@@ -4,8 +4,8 @@ analyse_sweep.py  –  parse sweep_logs/, classify every run, generate per-run
 queue and latency percentile plots, and plot aggregate results.
 
 Usage:
-    python3 scripts/analyse_sweep.py --logs sweep_logs [--ks-threshold 0.1] \
-        [--goodput-threshold 0.5]
+    python3 scripts/analyse_sweep.py --input-dir sweep_logs --output-dir results \
+        [--ks-threshold 0.1] [--goodput-threshold 0.5]
 
 Queue logs are discovered by globbing for queue*.log inside each run directory.
 Each file is treated as an independent server: KS statistics and classification
@@ -71,22 +71,7 @@ DEFAULT_GOODPUT_THRESHOLD = 0.5  # fraction of the *offered* rate below which a
 
 # ── Parsers ───────────────────────────────────────────────────────────────────
 def parse_wlgen_csv(path: Path):
-    """Parse a wlgen_proc stats CSV into (elapsed_s, completion_s, latency_ms, success) arrays.
-
-    wlgen_proc (invoked with --outfile) writes one row per request with
-    columns:
-
-        Start,Duration,IsError
-
-    Both Start and Duration are in nanoseconds. Duration is the request's
-    latency; Start is treated as a per-process clock reading (either a
-    monotonic elapsed value or an absolute epoch timestamp -- the two are
-    indistinguishable from the CSV alone), so we normalize by subtracting
-    the file's own minimum Start value. This yields an elapsed-seconds axis
-    starting at 0 for the first request in *this* file, matching the
-    "time since process start" semantics the rest of this script assumes.
-    Rows are returned sorted by elapsed time.
-    """
+    """Parse a wlgen_proc stats CSV into (elapsed_s, completion_s, latency_ms, success) arrays."""
     empty = (np.array([]), np.array([]), np.array([]), np.array([], dtype=bool))
     if not path.exists():
         return empty
@@ -114,7 +99,7 @@ def parse_wlgen_csv(path: Path):
         return empty
 
     elapsed_s = (start_ns - start_ns.min()) / 1e9
-    completion_s = elapsed_s + duration_ns / 1e9  # time when request completes
+    completion_s = elapsed_s + duration_ns / 1e9
     latency_ms = duration_ns / 1e6
     success = ~is_error
 
@@ -139,14 +124,7 @@ def parse_queue_log(path: Path):
 
 
 def discover_queue_logs(run_dir: Path) -> list[Path]:
-    """
-    Return all queue log files in *run_dir*, sorted by name.
-
-    Naming conventions supported (in priority order):
-      queue_0.log, queue_1.log, …   (indexed)
-      queue.log                     (legacy single-queue)
-    Any file whose name matches queue*.log is included.
-    """
+    """Return all queue log files in *run_dir*, sorted by name."""
     candidates = sorted(run_dir.glob("queue*.log"))
     return candidates if candidates else []
 
@@ -164,17 +142,12 @@ def load_meta(meta_path: Path) -> dict:
 
 # ── Per-run plotting ──────────────────────────────────────────────────────────
 def plot_queue_vs_time(
-    run_dir: Path,
+    output_dir: Path,  # <-- now receives the run's output directory
     times: np.ndarray,
     sizes: np.ndarray,
     server_tag: str = "",
 ):
-    """Save a queue-size-over-time plot.
-
-    *server_tag* is appended to the filename and title so that plots from
-    different queue files in the same run directory do not overwrite each
-    other.  An empty string reproduces the legacy single-queue behaviour.
-    """
+    """Save a queue-size-over-time plot into the output directory."""
     if len(times) == 0:
         return
     suffix = f"_{server_tag}" if server_tag else ""
@@ -187,23 +160,17 @@ def plot_queue_vs_time(
         title += f"  [{server_tag}]"
     plt.title(title)
     plt.grid(True)
-    plt.savefig(run_dir / f"queue_vs_time{suffix}.png", bbox_inches="tight", dpi=150)
+    plt.savefig(output_dir / f"queue_vs_time{suffix}.png", bbox_inches="tight", dpi=150)
     plt.close()
 
 
 def plot_latency_percentiles_vs_time(
-    run_dir: Path,
+    output_dir: Path,  # <-- run's output directory
     lat_data: list,
     load_offset_s: float = 0.0,
     server_tag: str = "",
 ):
-    """Rolling latency-percentile + failure-rate plot.
-
-    *server_tag* disambiguates output files when multiple queue logs are
-    present.  Latency data are the same for every server in a run (they come
-    from the shared wlgen logs), so the tag is used only for the filename and
-    title.
-    """
+    """Rolling latency-percentile + failure-rate plot, saved to output_dir."""
     if not lat_data:
         return
 
@@ -277,7 +244,7 @@ def plot_latency_percentiles_vs_time(
     plt.tight_layout()
     suffix = f"_{server_tag}" if server_tag else ""
     plt.savefig(
-        run_dir / f"latency_percentiles_vs_time{suffix}.png",
+        output_dir / f"latency_percentiles_vs_time{suffix}.png",
         dpi=150,
         bbox_inches="tight",
     )
@@ -285,19 +252,20 @@ def plot_latency_percentiles_vs_time(
 
 
 def generate_run_artifacts(
-    run_dir: Path,
+    output_dir: Path,  # run-specific output directory
     queue_times: np.ndarray,
     queue_depths: np.ndarray,
     lat_data: list,
     load_offset_s: float = 0.0,
     server_tag: str = "",
 ):
-    plot_queue_vs_time(run_dir, queue_times, queue_depths, server_tag=server_tag)
+    plot_queue_vs_time(output_dir, queue_times, queue_depths, server_tag=server_tag)
     plot_latency_percentiles_vs_time(
-        run_dir, lat_data, load_offset_s=load_offset_s, server_tag=server_tag
+        output_dir, lat_data, load_offset_s=load_offset_s, server_tag=server_tag
     )
 
 
+# ── Classification ────────────────────────────────────────────────────────────
 def classify_run(
     queue_times: np.ndarray,
     queue_depths: np.ndarray,
@@ -312,54 +280,7 @@ def classify_run(
     fault_duration_s: float = 0.0,
     goodput_threshold: float = DEFAULT_GOODPUT_THRESHOLD,
 ):
-    """
-    Compute the KS statistic and goodput ratio per window, then assign a
-    label based on the **last 3 windows**, following the Bronson et al.
-    definitions:
-
-        metastable  – any of the last 3 windows has a goodput ratio (that
-                      window's successful-requests-per-second, divided by
-                      the request rate actually *offered* to the system at
-                      that point in time) below goodput_threshold. This *is*
-                      the metastable failure state: a permanent overload
-                      with ultra-low goodput. Per Bronson et al., what makes
-                      a failure "metastable" (rather than just a transient
-                      response to the fault) is that a sustaining effect
-                      keeps the system in this state even once the trigger
-                      is gone — so we look at the tail end of the load
-                      period, well past the fault, rather than at its peak.
-
-        stable      – none of the last 3 windows has ultra-low goodput, AND
-                      at least one of them has KS < threshold, i.e. the
-                      queue's distribution has settled back to the pre-load
-                      baseline. This is a system under low enough load to
-                      fully recover from temporary overloads.
-
-        vulnerable  – none of the last 3 windows has ultra-low goodput, but
-                      all of them have KS >= threshold, i.e. the queue never
-                      settles back to the baseline distribution. The system
-                      is handling its current (high) load fine on its own,
-                      but hasn't shown it can return to a low-load baseline,
-                      so it remains a candidate for being tipped into a
-                      metastable failure by a future trigger.
-
-    There is no "recovering" label: a system with a non-decreasing or
-    decreasing KS trend that still hasn't touched the baseline is treated
-    identically, as vulnerable.
-
-    KS statistics are derived exclusively from *this* queue's data; the
-    function must be called once per server / queue file.
-
-    Goodput normalization: the offered rate is baseline_rps outside the
-    fault-injection window [load_offset_s, load_offset_s + fault_duration_s),
-    and spike_rps (the *total* target rate during the spike, as written to
-    meta.env by sweep.sh -- not the delta) inside it. A window that
-    straddles the boundary is split proportionally by overlap. This means a
-    fully recovered system running only its normal baseline load reads as
-    goodput ~1.0, rather than reading as unhealthy simply because
-    baseline_rps happens to be a small absolute number.
-    """
-
+    """Compute KS statistic and goodput ratio per window, then classify."""
     # ── Queue KS per window ──────────────────────────────────────────────────
     if len(queue_times) == 0:
         return None
@@ -382,7 +303,6 @@ def classify_run(
     if len(post_depths) < 5:
         return None
 
-    # Use the actual request interval to define analysis windows
     analysis_start = max(load_offset_s, request_start_s)
     analysis_end = request_end_s
 
@@ -447,28 +367,16 @@ def classify_run(
     ks_tail = window_ks[-lookback:]
     goodput_tail = goodput_ratios[-lookback:]
 
-    # 1) Metastable failure: a permanent overload with ultra-low goodput,
-    #    i.e. any recent window's successful throughput (as a fraction of
-    #    the rate actually being offered at that time) drops below
-    #    goodput_threshold, despite the trigger having already passed.
     if np.any(goodput_tail < goodput_threshold):
         label = "metastable"
-
-    # 2) Goodput is healthy — the system is handling its current load.
-    #    Whether it's "stable" or merely "vulnerable" depends on whether the
-    #    queue has actually settled back to the baseline.
     else:
         ks_tail_valid = ks_tail[~np.isnan(ks_tail)]
         settled_to_baseline = (
             np.any(ks_tail_valid < ks_threshold) if len(ks_tail_valid) else False
         )
+        label = "stable" if settled_to_baseline else "vulnerable"
 
-        if settled_to_baseline:
-            label = "stable"
-        else:
-            label = "vulnerable"
-
-    # Informational fields (not used for classification)
+    # Informational fields
     valid = ~np.isnan(window_ks)
     final_ks = window_ks[valid][-1] if valid.any() else np.nan
     last_ks_for_slope = window_ks[valid][-SETTLING_WINDOW:]
@@ -499,63 +407,25 @@ def classify_run(
 # ── Per-run worker (runs in a subprocess) ────────────────────────────────────
 def _process_run(
     run_dir: Path,
+    output_base: Path,  # <-- where to put per-run output subdirectory
     ks_threshold: float,
     goodput_threshold: float = DEFAULT_GOODPUT_THRESHOLD,
 ) -> list[dict] | None:
-    """
-    Process a single run directory.
-
-    Returns a *list* of records – one per discovered queue log file – so that
-    each server is treated completely independently.  Returns None (and prints
-    a skip message) when the run cannot be processed at all.
-    """
+    """Process a single run directory, returning a list of records (one per queue file)."""
     meta_path = run_dir / "meta.env"
     if not meta_path.exists():
         return None
 
     meta = load_meta(meta_path)
     load_offset_s = float(meta.get("LOAD_OFFSET_MS", 0)) / 1000.0
-
-    # BASELINE_RPS / SPIKE_RPS / FAULT_DURATION_S are written by sweep.sh and
-    # are the actual offered request rates (req/s): BASELINE_RPS is the
-    # steady background rate, and SPIKE_RPS is the *total* target rate
-    # during the fault window (sweep.sh separately derives SPIKE_DELTA, the
-    # extra process needed on top of baseline, but the offered rate the
-    # system actually sees during the spike is SPIKE_RPS, not the delta).
-    # "RHO" is accepted as a legacy alias for BASELINE_RPS for older logs.
     baseline_rps = float(meta.get("BASELINE_RPS", meta.get("RHO", 0)))
     spike_rps = float(meta.get("SPIKE_RPS", 0))
     fault_duration_s = float(meta.get("FAULT_DURATION_S", 0))
 
-    # ── Latency data (shared across all servers in this run) ─────────────────
-    # wlgen_proc writes one CSV per invocation via --outfile; sweep.sh names
-    # these baseline.csv (the steady background load) and spike.csv (the
-    # extra load injected on top of it for FAULT_DURATION_S seconds). Each
-    # file's elapsed-time axis starts at 0 for that process, so the spike
-    # file's times are shifted by load_offset_s to align it with the
-    # baseline's timeline.
-    (
-        t_base,
-        c_base,
-        lat_base,
-        ok_base,
-    ) = parse_wlgen_csv(run_dir / "baseline.csv")
+    t_base, c_base, lat_base, ok_base = parse_wlgen_csv(run_dir / "baseline.csv")
+    lat_data = list(zip(t_base.tolist(), lat_base.tolist(), ok_base.tolist()))
 
-    lat_data = list(
-        zip(
-            t_base.tolist(),
-            lat_base.tolist(),
-            ok_base.tolist(),
-        )
-    )
-
-    (
-        t_spike,
-        c_spike,
-        lat_spike,
-        ok_spike,
-    ) = parse_wlgen_csv(run_dir / "spike.csv")
-
+    t_spike, c_spike, lat_spike, ok_spike = parse_wlgen_csv(run_dir / "spike.csv")
     lat_data += list(
         zip(
             (t_spike + load_offset_s).tolist(),
@@ -564,14 +434,11 @@ def _process_run(
         )
     )
 
-    # Determine the interval during which requests actually existed.
     starts = []
     completions = []
-
     if len(t_base):
         starts.extend(t_base.tolist())
         completions.extend(c_base.tolist())
-
     if len(t_spike):
         starts.extend((t_spike + load_offset_s).tolist())
         completions.extend((c_spike + load_offset_s).tolist())
@@ -586,20 +453,20 @@ def _process_run(
     failed_req = sum(1 for _, _, s in lat_data if not s)
     overall_fr = failed_req / total_req if total_req else 0.0
 
-    # ── Discover queue log files ──────────────────────────────────────────────
     queue_logs = discover_queue_logs(run_dir)
     if not queue_logs:
         print(f"  skipping {run_dir.name} — no queue*.log files found")
         return None
 
+    # Create the per-run output subdirectory
+    run_output_dir = output_base / run_dir.name
+    run_output_dir.mkdir(parents=True, exist_ok=True)
+
     records = []
     any_valid = False
-    print(queue_logs)
     for queue_path in queue_logs:
-        # Derive a short tag from the filename, e.g. "queue_0" from "queue_0.log"
-        server_tag = queue_path.stem  # e.g. "queue", "queue_0", "queue_1"
+        server_tag = queue_path.stem
         queue_times, queue_depths = parse_queue_log(queue_path)
-        # Classify independently for this server's queue
         result = classify_run(
             queue_times,
             queue_depths,
@@ -620,10 +487,9 @@ def _process_run(
 
         any_valid = True
 
-        # Per-server plots (queue plot is server-specific; latency plot is
-        # duplicated per server so every output directory is self-contained)
+        # Save per-run plots into the run's output subdirectory
         generate_run_artifacts(
-            run_dir,
+            run_output_dir,
             queue_times=queue_times,
             queue_depths=queue_depths,
             lat_data=lat_data,
@@ -654,6 +520,7 @@ def _process_run(
 # ── Ingest all runs ───────────────────────────────────────────────────────────
 def load_sweep(
     logs_dir: Path,
+    output_dir: Path,  # <-- added parameter
     ks_threshold: float,
     goodput_threshold: float = DEFAULT_GOODPUT_THRESHOLD,
 ) -> pd.DataFrame:
@@ -665,6 +532,7 @@ def load_sweep(
             executor.submit(
                 _process_run,
                 run_dir,
+                output_dir,  # <-- pass output_dir to workers
                 ks_threshold,
                 goodput_threshold,
             ): run_dir
@@ -677,10 +545,7 @@ def load_sweep(
             except Exception as exc:
                 print(f"  error in {run_dir.name}: {exc}")
                 continue
-            if result is None:
-                # skip message already printed inside _process_run
-                pass
-            else:
+            if result is not None:
                 records.extend(result)
 
     return pd.DataFrame(records)
@@ -689,6 +554,7 @@ def load_sweep(
 # ── Plot: vulnerability analysis ──────────────────────────────────────────────
 def plot_vulnerability_analysis(
     df,
+    output_dir: Path,  # aggregate output directory
     ks_threshold=DEFAULT_KS_THRESHOLD,
     x_col="baseline_rps",
     y_col="fault_duration_s",
@@ -699,21 +565,7 @@ def plot_vulnerability_analysis(
     experiment_title="",
     experiment_slug="",
 ):
-    """
-    Generate one vulnerability plot per (timeout value, server) combination
-    so that results from different servers are never mixed.
-
-    Each plot renders the stable / vulnerable / metastable regions as solid
-    filled blocks with dashed black boundary curves and bold labels drawn
-    directly on the regions (no legend, no per-point scatter markers).
-
-    *experiment_title* / *experiment_slug* identify which sweep-parameter
-    combination (queue size, retries, timeout, thread count, ...) produced
-    this data — since each combination is now run and analysed as a
-    separate invocation of this script, these strings are what keep output
-    files and titles distinguishable across runs. See --queue-size,
-    --retries, --timeout, and --thread-count in main().
-    """
+    """Generate vulnerability plots per (timeout, server) and save to output_dir."""
     label_map = {"stable": 0.0, "vulnerable": 1.0, "metastable": 2.0}
     region_colors = {
         "stable": "#7EC6E8",
@@ -749,7 +601,6 @@ def plot_vulnerability_analysis(
 
     for server_val in server_values:
         for timeout_val in timeout_values:
-            # Filter to this (server, timeout) slice
             mask = pd.Series([True] * len(df), index=df.index)
             if server_val is not None:
                 mask &= df["server"] == server_val
@@ -792,7 +643,6 @@ def plot_vulnerability_analysis(
                     continue
 
             fig, ax = plt.subplots(figsize=(10, 6.5))
-
             ax.contourf(GR, GFD, Z, levels=fill_levels, colors=fill_colors)
             for lvl in boundary_levels:
                 if Z.min() < lvl < Z.max():
@@ -806,7 +656,6 @@ def plot_vulnerability_analysis(
                         linestyles="--",
                     )
 
-            # Bold region labels placed at each region's centroid.
             for lbl_str, num in label_map.items():
                 region_mask = Z == num
                 if not region_mask.any():
@@ -831,7 +680,6 @@ def plot_vulnerability_analysis(
             ax.set_ylim(grid_fd.min(), grid_fd.max())
             plt.tight_layout()
 
-            # Encode server, timeout, and the experiment label into the filename
             server_slug = f"_{server_val}" if server_val else ""
             timeout_slug = (
                 f"_timeout{int(timeout_val)}"
@@ -840,27 +688,21 @@ def plot_vulnerability_analysis(
             )
             exp_slug = f"_{experiment_slug}" if experiment_slug else ""
             fname = f"vuln{server_slug}{timeout_slug}{exp_slug}.png"
-            plt.savefig(fname, dpi=150)
+            filepath = output_dir / fname
+            plt.savefig(filepath, dpi=150)
             plt.close()
-            print(f"Saved {fname}")
+            print(f"Saved {filepath}")
 
 
 # ── Plot: KS trends ───────────────────────────────────────────────────────────
 def plot_ks_trends(
     df_results,
+    output_dir: Path,  # aggregate output directory
     ks_threshold=DEFAULT_KS_THRESHOLD,
     experiment_title="",
     experiment_slug="",
 ):
-    """
-    Produce one KS-trend grid per server so that curves from different servers
-    are never overlaid or mixed.
-
-    *experiment_title* / *experiment_slug* identify which sweep-parameter
-    combination produced this data (see --queue-size, --retries, --timeout,
-    --thread-count in main()), so titles and filenames stay distinguishable
-    across separate per-combination runs of this script.
-    """
+    """Produce KS-trend grids per server and save to output_dir."""
     color_map = {
         "stable": "#2ecc71",
         "vulnerable": "#e67e22",
@@ -874,12 +716,11 @@ def plot_ks_trends(
     )
 
     for server_val in server_values:
-        if server_val is not None:
-            srv_df = df_results[df_results["server"] == server_val].reset_index(
-                drop=True
-            )
-        else:
-            srv_df = df_results.reset_index(drop=True)
+        srv_df = (
+            df_results[df_results["server"] == server_val].reset_index(drop=True)
+            if server_val is not None
+            else df_results.reset_index(drop=True)
+        )
 
         n = len(srv_df)
         if n == 0:
@@ -899,12 +740,9 @@ def plot_ks_trends(
         for ax, (_, row) in zip(axes_flat, srv_df.iterrows()):
             ks_vals = np.array(row["window_ks"])
             mids = np.array(row["window_mids"])
-
             valid = ~np.isnan(ks_vals) if len(ks_vals) else np.array([], dtype=bool)
 
             if not valid.any():
-                # Genuinely no usable KS data (empty or all-NaN windows) — this
-                # can happen for any label, not just metastable.
                 ax.text(
                     0.5,
                     0.5,
@@ -921,13 +759,7 @@ def plot_ks_trends(
                 continue
 
             col = color_map[row["label"]]
-            ax.plot(
-                mids[valid],
-                ks_vals[valid],
-                color=col,
-                lw=2,
-                marker="o",
-            )
+            ax.plot(mids[valid], ks_vals[valid], color=col, lw=2, marker="o")
             ax.axhline(ks_threshold, color="#c0392b", linestyle="--", lw=1.2)
             ax.set_title(
                 f"{row['run_id']}\n{row['label']} (KS={row['final_ks']:.3f})",
@@ -949,9 +781,10 @@ def plot_ks_trends(
         server_slug = f"_{server_val}" if server_val else ""
         exp_slug = f"_{experiment_slug}" if experiment_slug else ""
         fname = f"ks_trends{server_slug}{exp_slug}.png"
-        plt.savefig(fname, dpi=150, bbox_inches="tight")
+        filepath = output_dir / fname
+        plt.savefig(filepath, dpi=150, bbox_inches="tight")
         plt.close()
-        print(f"Saved {fname}")
+        print(f"Saved {filepath}")
 
 
 # ── Debug: per-window metrics dump ────────────────────────────────────────────
@@ -960,17 +793,7 @@ def build_window_debug_df(
     ks_threshold: float,
     goodput_threshold: float,
 ) -> pd.DataFrame:
-    """
-    Expand each (run, server) record's per-window arrays (window_ks,
-    goodput_ratios, failure_rates, ...) into one row per window, and attach
-    the same derived boolean flags classify_run() uses internally
-    (ks_below_threshold, ultra_low_goodput, in_tail) so it's possible to see
-    exactly *why* a run ended up with the label it got, window by window.
-
-    This is purely for debugging/inspection; it does not feed back into
-    classification, which still happens once per (run, server) inside
-    classify_run().
-    """
+    """Expand per-window arrays into one row per window with classification flags."""
     rows = []
     for _, rec in df.iterrows():
         window_ks = rec["window_ks"]
@@ -1017,29 +840,9 @@ def print_window_debug(
     df: pd.DataFrame,
     ks_threshold: float,
     goodput_threshold: float,
-    out_dir: Path | None = None,
+    out_dir: Path,
 ):
-    """
-    Print a per-window metrics table for every (run, server), and optionally
-    write it to a CSV in *out_dir* (one combined file: window_debug.csv).
-
-    Columns:
-      window              – window index (0-based)
-      t_lo / t_mid / t_hi  – window time bounds and midpoint (s)
-      ks                  – KS statistic vs pre-load baseline (NaN if too
-                            few queue samples fell in this window)
-      failure_rate        – fraction of requests in this window that failed
-      goodput_ratio       – successful req/s in this window, normalized by
-                            the rate actually offered at that time
-      in_tail             – True if this window is among the last
-                            `lookback` windows classify_run() looks at
-      ks_below_threshold  – ks_valid and ks < ks_threshold
-      ultra_low_goodput   – goodput_ratio < goodput_threshold
-
-    Only in_tail windows can actually influence the final label; the others
-    are shown for context (e.g. to see the KS/goodput trend leading up to
-    the tail).
-    """
+    """Print per-window debug info and save CSV to out_dir."""
     debug_df = build_window_debug_df(df, ks_threshold, goodput_threshold)
 
     if debug_df.empty:
@@ -1067,22 +870,14 @@ def print_window_debug(
         ]
         print(grp[cols].to_string(index=False))
 
-    if out_dir is not None:
-        out_path = Path(out_dir) / "window_debug.csv"
-        debug_df.to_csv(out_path, index=False)
-        print(f"\nSaved full per-window debug table to {out_path}")
+    out_path = out_dir / "window_debug.csv"
+    debug_df.to_csv(out_path, index=False)
+    print(f"\nSaved full per-window debug table to {out_path}")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 def _build_experiment_label(args) -> tuple[str, str]:
-    """
-    Build a human-readable title fragment and a filename-safe slug from the
-    sweep-parameter labels passed on the command line. Since each
-    combination of queue size / retries / timeout / thread count is now run
-    and analysed as its own invocation of this script, these labels are
-    what keep output titles and filenames distinguishable across runs —
-    there's nothing in the log data itself to disambiguate them.
-    """
+    """Build a human-readable title fragment and filename-safe slug from sweep-parameter labels."""
     fields = [
         ("queue", args.queue_size),
         ("retries", args.retries),
@@ -1097,7 +892,17 @@ def _build_experiment_label(args) -> tuple[str, str]:
 
 def main():
     ap = argparse.ArgumentParser(description="Analyse parameter sweep logs")
-    ap.add_argument("--logs", default="sweep_logs")
+    ap.add_argument(
+        "--input-dir",
+        default="sweep_logs",
+        help="Directory containing run subdirectories (default: sweep_logs). "
+    )
+    ap.add_argument(
+        "--output-dir",
+        default=".",
+        help="Directory where all output files (per-run plots and aggregate plots) will be saved. "
+        "Default is the current working directory.",
+    )
     ap.add_argument("--ks-threshold", type=float, default=DEFAULT_KS_THRESHOLD)
     ap.add_argument(
         "--goodput-threshold",
@@ -1106,43 +911,37 @@ def main():
         help="Fraction of the offered request rate below which a window is 'ultra-low goodput'.",
     )
     ap.add_argument(
-        "--queue-size",
-        default=None,
-        help="Queue size for this experiment run, used to label plot titles/filenames.",
+        "--queue-size", default=None, help="Queue size for this experiment run."
     )
     ap.add_argument(
-        "--retries",
-        default=None,
-        help="Retry count for this experiment run, used to label plot titles/filenames.",
+        "--retries", default=None, help="Retry count for this experiment run."
     )
     ap.add_argument(
-        "--timeout",
-        default=None,
-        help="Request timeout for this experiment run, used to label plot titles/filenames.",
+        "--timeout", default=None, help="Request timeout for this experiment run."
     )
     ap.add_argument(
-        "--thread-count",
-        default=None,
-        help="Thread count for this experiment run, used to label plot titles/filenames.",
+        "--thread-count", default=None, help="Thread count for this experiment run."
     )
     ap.add_argument(
         "--debug-windows",
         action="store_true",
-        help="Print per-window KS/goodput/failure-rate metrics and derived "
-        "classification flags for every (run, server), and save them to "
-        "window_debug.csv alongside the plots.",
+        help="Print per-window metrics and save window_debug.csv.",
     )
     args = ap.parse_args()
 
-    logs_dir = Path(args.logs)
-    if not logs_dir.is_dir():
-        raise SystemExit(f"Logs directory not found: {logs_dir}")
+    input_dir = Path(args.input_dir)
+    if not input_dir.is_dir():
+        raise SystemExit(f"Input directory not found: {input_dir}")
+
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     experiment_title, experiment_slug = _build_experiment_label(args)
 
-    print(f"Loading runs from {logs_dir} …")
+    print(f"Loading runs from {input_dir} …")
     df = load_sweep(
-        logs_dir,
+        input_dir,
+        output_dir,  # <-- passed to workers to create per‑run subdirectories
         ks_threshold=args.ks_threshold,
         goodput_threshold=args.goodput_threshold,
     )
@@ -1166,17 +965,19 @@ def main():
             df,
             ks_threshold=args.ks_threshold,
             goodput_threshold=args.goodput_threshold,
-            out_dir=Path.cwd(),
+            out_dir=output_dir,
         )
 
     plot_vulnerability_analysis(
         df,
+        output_dir=output_dir,
         ks_threshold=args.ks_threshold,
         experiment_title=experiment_title,
         experiment_slug=experiment_slug,
     )
     plot_ks_trends(
         df,
+        output_dir=output_dir,
         ks_threshold=args.ks_threshold,
         experiment_title=experiment_title,
         experiment_slug=experiment_slug,
