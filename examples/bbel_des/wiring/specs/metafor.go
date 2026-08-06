@@ -20,7 +20,6 @@ import (
 )
 
 var (
-	procNamesFile = flag.String("proc-file", "proc.txt", "File to write process names to")
 	flagThreads   = flag.Uint("threads", 1, "Worker pool thread count per service")
 	flagQueue     = flag.Uint("queue", 100, "Worker pool queue size per service")
 	flagRetries   = flag.Int("retries", 1, "Max retry attempts per RPC call")
@@ -29,7 +28,7 @@ var (
 
 var Metafor = cmdbuilder.SpecOption{
 	Name:        "metafor",
-	Description: "Converts Blueprint spec into Metafor DSL",
+	Description: "Converts Blueprint spec into ",
 	Build:       makeMetaforSpec,
 }
 

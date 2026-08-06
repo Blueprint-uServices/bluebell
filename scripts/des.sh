@@ -92,56 +92,56 @@ FAULT_DURATION_VALUES=(10 20 30)
 # Record start time for elapsed‑time measurement
 START_SECONDS=$SECONDS
 
-# # ── Run simulations ──────────────────────────────────────────────────────────
-# for rho in "${RHO_VALUES[@]}"; do
-#   for rho_fault in "${RHO_FAULT_VALUES[@]}"; do
-#     for fault_duration in "${FAULT_DURATION_VALUES[@]}"; do
+# ── Run simulations ──────────────────────────────────────────────────────────
+for rho in "${RHO_VALUES[@]}"; do
+  for rho_fault in "${RHO_FAULT_VALUES[@]}"; do
+    for fault_duration in "${FAULT_DURATION_VALUES[@]}"; do
 
-#       sim_time=$(python3 -c "print(${WARMUP_DURATION} + ${fault_duration} + ${TAIL_DURATION})")
-#       fault_time=$WARMUP_DURATION
-#       fault_duration_pct=$(python3 -c "print(${fault_duration} / ${sim_time})")
-#       fault_start_ratio=$(python3 -c "print(${fault_time} / ${sim_time})")
+      sim_time=$(python3 -c "print(${WARMUP_DURATION} + ${fault_duration} + ${TAIL_DURATION})")
+      fault_time=$WARMUP_DURATION
+      fault_duration_pct=$(python3 -c "print(${fault_duration} / ${sim_time})")
+      fault_start_ratio=$(python3 -c "print(${fault_time} / ${sim_time})")
 
-#       run_name="rho${rho}_rf${rho_fault}_fd${fault_duration_pct}"
-#       run_dir="${SWEEP_DIR}/${run_name}"
-#       mkdir -p "$run_dir"
+      run_name="rho${rho}_rf${rho_fault}_fd${fault_duration_pct}"
+      run_dir="${SWEEP_DIR}/${run_name}"
+      mkdir -p "$run_dir"
 
-#       echo "=== rho=${rho}  rho_fault=${rho_fault}  warmup=${WARMUP_DURATION}s  fault_duration=${fault_duration}s  tail=${TAIL_DURATION}s  sim_time=${sim_time}s -> ${run_dir} ==="
+      echo "=== rho=${rho}  rho_fault=${rho_fault}  warmup=${WARMUP_DURATION}s  fault_duration=${fault_duration}s  tail=${TAIL_DURATION}s  sim_time=${sim_time}s -> ${run_dir} ==="
 
-#       cat > "${run_dir}/run_params.txt" <<EOF
-# rho=${rho}
-# rho_fault=${rho_fault}
-# warmup_duration=${WARMUP_DURATION}
-# fault_duration=${fault_duration}
-# tail_duration=${TAIL_DURATION}
-# sim_time=${sim_time}
-# fault_time=${fault_time}
-# fault_duration_pct=${fault_duration_pct}
-# fault_start_ratio=${fault_start_ratio}
-# total_time=${TOTAL_TIME}
-# step_time=${STEP_TIME}
-# queue_type=${QUEUE_TYPE}
-# dist=${DIST}
-# note=the "timeout" token in this directory's name encodes rho_fault, not an actual request timeout
-# EOF
+      cat > "${run_dir}/run_params.txt" <<EOF
+rho=${rho}
+rho_fault=${rho_fault}
+warmup_duration=${WARMUP_DURATION}
+fault_duration=${fault_duration}
+tail_duration=${TAIL_DURATION}
+sim_time=${sim_time}
+fault_time=${fault_time}
+fault_duration_pct=${fault_duration_pct}
+fault_start_ratio=${fault_start_ratio}
+total_time=${TOTAL_TIME}
+step_time=${STEP_TIME}
+queue_type=${QUEUE_TYPE}
+dist=${DIST}
+note=the "timeout" token in this directory's name encodes rho_fault, not an actual request timeout
+EOF
 
-#       (
-#         cd "$run_dir"
-#         python3 "$SCRIPT_ABS" \
-#             --total_time "$TOTAL_TIME" \
-#             --rho "$rho" \
-#             --rho_fault "$rho_fault" \
-#             --step_time "$STEP_TIME" \
-#             --sim_time "$sim_time" \
-#             --fault_time "$fault_time" \
-#             --fault_duration "$fault_duration" \
-#             --queue_type "$QUEUE_TYPE" \
-#             --dist "$DIST" \
-#             # --measure_mixing_time
-#       )
-#     done
-#   done
-# done
+      (
+        cd "$run_dir"
+        python3 "$SCRIPT_ABS" \
+            --total_time "$TOTAL_TIME" \
+            --rho "$rho" \
+            --rho_fault "$rho_fault" \
+            --step_time "$STEP_TIME" \
+            --sim_time "$sim_time" \
+            --fault_time "$fault_time" \
+            --fault_duration "$fault_duration" \
+            --queue_type "$QUEUE_TYPE" \
+            --dist "$DIST" \
+            # --measure_mixing_time
+      )
+    done
+  done
+done
 
 # ── Analysis ─────────────────────────────────────────────────────────────────
 echo "=== Sweep complete. Running analysis ==="
