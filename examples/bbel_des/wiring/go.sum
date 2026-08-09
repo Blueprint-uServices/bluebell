@@ -1,7 +1,5 @@
 github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa h1:iBxa/HO1x5CgZ+Se1v7yOdykD9tnT+ESbLXOS4wOJCc=
 github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa/go.mod h1:UtwYAD0WuuSf/U18tqZ1eGVp3UzzxLTUhAkXdmRggQ4=
-github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260123095431-725863e3b8fa h1:31vsTUqX3GTGBTuU34MXYU0YriHrSxRwugsWvlBvB18=
-github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260123095431-725863e3b8fa/go.mod h1:lrHuvmxLSVgMzYqrOkyIWpv4X/FKg8PsFM6ODK87lUo=
 github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc h1:qLZze08xRJKlqoKYDJsTqAEJCUGR01jzH58M4ScwCfM=
 github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc/go.mod h1:lrHuvmxLSVgMzYqrOkyIWpv4X/FKg8PsFM6ODK87lUo=
 github.com/blueprint-uservices/blueprint/runtime v0.0.0-20260621220031-8ce9074a5ddc h1:JLqh8fGwixWSpmXpcGo38sAwfS25SJLgwSIjoHvArI8=
@@ -53,8 +51,6 @@ golang.org/x/sync v0.19.0 h1:vV+1eWNmZ5geRlYjzm2adRgW2/mcpevXNg50YZtPCE4=
 golang.org/x/sync v0.19.0/go.mod h1:9KTHXmSnoGruLpwFjVSX0lNNA75CykiMECbovNTZqGI=
 golang.org/x/sys v0.40.0 h1:DBZZqJ2Rkml6QMQsZywtnjnnGvHza6BTfYFWY9kjEWQ=
 golang.org/x/sys v0.40.0/go.mod h1:OgkHotnGiDImocRcuBABYBEXf8A9a87e/uXjp9XT3ks=
-golang.org/x/text v0.33.0 h1:B3njUFyqtHDUI5jMn1YIr5B0IE2U0qck04r6d4KPAxE=
-golang.org/x/text v0.33.0/go.mod h1:LuMebE6+rBincTi9+xWTY8TztLzKHc/9C1uBCG27+q8=
 golang.org/x/tools v0.41.0 h1:a9b8iMweWG+S0OBnlU36rzLp20z1Rp10w+IY2czHTQc=
 golang.org/x/tools v0.41.0/go.mod h1:XSY6eDqxVNiYgezAVqqCeihT4j1U2CCsqvH3WhQpnlg=
 gonum.org/v1/gonum v0.15.1 h1:FNy7N6OUZVUaWG9pTiD+jlhdQ3lMP+/LcTpJ6+a8sQ0=

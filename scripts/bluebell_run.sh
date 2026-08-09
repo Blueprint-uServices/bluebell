@@ -3,15 +3,14 @@
 # bluebell_run.sh
 #
 # Usage:
-#   ./bluebell_run.sh [-s source_dir] [-r results_dir] [PEAK_THROUGHPUT]
+#   ./bluebell_run.sh [-s WIRING_DIR] [-r results_dir] [PEAK_THROUGHPUT]
 #
-# -s source_dir : path to the directory that contains main.go, go.mod, specs/, traces/ ...
+# -s WIRING_DIR : path to the (wiring) directory that contains main.go, go.mod, specs/, abstract/, impl/ ...
 #                 Defaults to the directory of this script if not given.
 # -r results_dir: where to store all output files (stats CSVs, logs, traces, sweep results).
 #                 Defaults to ./results relative to this script.
 #
 # If PEAK_THROUGHPUT is given (a positive integer), skip throughput discovery
-# and directly run sweep.sh with that peak value.
 # Otherwise, run the full discovery process (deploy, exponential + binary search)
 # and then call sweep.sh with the found peak.
 #
@@ -22,15 +21,15 @@ set -uo pipefail
 # ---- Locate this script ----------------------------------------------------
 REPO_ROOT=$(git rev-parse --show-toplevel)
 SCRIPT_DIR="$REPO_ROOT/scripts"      # where this script + scripts/ live
-SOURCE_DIR="${SOURCE_DIR:-$SCRIPT_DIR}"   #harmless default.
+WIRING_DIR="${WIRING_DIR:-$SCRIPT_DIR}"   #harmless default.
 RESULTS_DIR="$SCRIPT_DIR/results"     #harmless default.
 
 # ---- Parse options ---------------------------------------------------------
 while getopts "s:r:" opt; do
   case $opt in
-    s) SOURCE_DIR="$OPTARG" ;;
+    s) WIRING_DIR="$OPTARG" ;;
     r) RESULTS_DIR="$OPTARG" ;;
-    *) echo "Usage: $0 [-s source_dir] [-r results_dir] [PEAK_THROUGHPUT]" >&2; exit 1 ;;
+    *) echo "Usage: $0 [-s WIRING_DIR] [-r results_dir] [PEAK_THROUGHPUT]" >&2; exit 1 ;;
   esac
 done
 shift $((OPTIND-1))
@@ -39,25 +38,30 @@ shift $((OPTIND-1))
 PEAK_THROUGHPUT_ARG="${1:-}"
 
 # ---- Validation ------------------------------------------------------------
-if [ ! -d "$SOURCE_DIR" ]; then
-    echo "ERROR: Source directory does not exist: $SOURCE_DIR" >&2
+if [ ! -d "$WIRING_DIR" ]; then
+    echo "ERROR: wiring directory does not exist: $WIRING_DIR" >&2
     exit 1
 fi
-if [ ! -f "$SOURCE_DIR/main.go" ]; then
-    echo "ERROR: main.go not found in source directory: $SOURCE_DIR" >&2
+if [ ! -f "$WIRING_DIR/impl/main.go" ]; then
+    echo "ERROR: main.go not found in wiring directory: $WIRING_DIR/impl" >&2
     echo "Please specify the correct Go project path with -s, e.g.:" >&2
-    echo "  $0 -s /path/to/bluebell-source" >&2
+    echo "  $0 -s /path/to/bluebell-wiring" >&2
     exit 1
 fi
-
+if [ ! -f "$WIRING_DIR/abstract/main.go" ]; then
+    echo "ERROR: main.go not found in wiring directory: $WIRING_DIR/abstract" >&2
+    echo "Please specify the correct Go project path with -s, e.g.:" >&2
+    echo "  $0 -s /path/to/bluebell-wiring" >&2
+    exit 1
+fi
 # Ensure the results directory (and throughput subdirectory) exist
 mkdir -p "$RESULTS_DIR/throughput" "$RESULTS_DIR/sweep_logs" "$RESULTS_DIR/processed_sweeps"
 
-export SOURCE_DIR RESULTS_DIR SCRIPT_DIR
+export WIRING_DIR RESULTS_DIR SCRIPT_DIR
 
 # ---- Throughput test Configuration ------------------------------------------
 if [ -z "${WGEN_BIN:-}" ]; then
-    WGEN_BIN="$SOURCE_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+    WGEN_BIN="$WIRING_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
 fi
 DURATION="4s"
 OUTFILE_PREFIX="stats"               # used for CSV filenames
@@ -107,14 +111,14 @@ deploy_stack() {
     log "=== Deploying stack ==="
     rm -rf "$BLUEPRINT_BUILD_DIR"
 
-    (   go run -C $SOURCE_DIR main.go -o "$BLUEPRINT_BUILD_DIR" \
+    (   go run -C $WIRING_DIR impl/main.go -o "$BLUEPRINT_BUILD_DIR" \
             -w "$SPEC" \
             --threads "$THREADS" \
             --queue   "$QUEUE" \
             --retries "$RETRIES" \
             --timeout "$TIMEOUT"
     ) || {
-        log "ERROR: go run failed. Check the source directory: $SOURCE_DIR"
+        log "ERROR: go run failed. Check the wiring directory: $WIRING_DIR"
         exit 1
     }
 
@@ -150,8 +154,8 @@ teardown_stack() {
     log "=== Tearing down stack ==="
     pkill wlgen_proc || true
 
-    if [[ -d "${SOURCE_DIR}/build/docker" ]]; then
-        pushd "${SOURCE_DIR}/build/docker" > /dev/null || exit 1
+    if [[ -d "${WIRING_DIR}/build/docker" ]]; then
+        pushd "${WIRING_DIR}/build/docker" > /dev/null || exit 1
         docker compose down -v
         popd > /dev/null
     else
@@ -283,7 +287,7 @@ fetch_all_traces() {
 
     echo "Traces saved to ${TRACES_OUT}"
 
-    # Run trace processing from the source directory
+    # Run trace processing from the wiring directory
     go run -C $REPO_ROOT/cmd/process_traces process_traces.go -f "$TRACES_OUT" -o "$PTRACES_OUT"
     
 }
@@ -297,19 +301,19 @@ main() {
         log "Using manually specified peak throughput: ${PEAK_THROUGHPUT}"
         export PEAK_THROUGHPUT
         log "Calling sweep.sh"
-        bash ./sweep.sh -s "$SOURCE_DIR" -r "$RESULTS_DIR"
+        bash ./sweep.sh -s "$WIRING_DIR" -r "$RESULTS_DIR"
         exit 0
     fi
 
     # Full discovery
     deploy_stack
-    cd "$SOURCE_DIR/build"
+    cd "$WIRING_DIR/build"
     exponential_search
     binary_search
     cd "$SCRIPT_DIR"
     teardown_stack
     deploy_stack
-    cd "$SOURCE_DIR/build"
+    cd "$WIRING_DIR/build"
     run_peak_workload "$last_good_tput"
     cd "$SCRIPT_DIR"
     fetch_all_traces
@@ -322,7 +326,7 @@ main() {
     log "Peak throughput = $PEAK_THROUGHPUT"
     teardown_stack
     cd "$SCRIPT_DIR"
-    # bash ./sweep.sh -s "$SOURCE_DIR" -r "$RESULTS_DIR"
+    # bash ./sweep.sh -s "$WIRING_DIR" -r "$RESULTS_DIR"
 }
 
 main "$@"
