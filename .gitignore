@@ -29,6 +29,7 @@ examples/bbel_des/wiring/des_sweep/
 examples/bbel_des/wiring/data/
 examples/bbel_des/wiring/plots/
 examples/bbel_des/.venv/*
-
+.venv
 scripts/.venv/*
 scripts/results/*
+experiments/*

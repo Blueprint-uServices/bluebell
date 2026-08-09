@@ -1,4 +1,4 @@
-module github.com/blueprint-uservices/bluebell/examples/bbel_des/wiring
+module github.com/blueprint-uservices/bluebell/examples/bbel_des/wiring_abstract
 
 go 1.24.0
 

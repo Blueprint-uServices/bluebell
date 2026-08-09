@@ -15,19 +15,15 @@
 # Otherwise, run the full discovery process (deploy, exponential + binary search)
 # and then call sweep.sh with the found peak.
 #
-# Requires: go, docker, docker compose, curl, awk, grep, date (GNU/BSD).
+# Requires: go, docker, docker compose,git curl, awk, grep, date (GNU/BSD).
 
 set -uo pipefail
 
 # ---- Locate this script ----------------------------------------------------
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BLUEBELL_ROOT="$SCRIPT_DIR"          # where this script + scripts/ live
-
-# ---- Source directory (Go project) -----------------------------------------
-SOURCE_DIR="${SOURCE_DIR:-$BLUEBELL_ROOT}"          # env or default
-
-# ---- Results directory ----------------------------------------------------
-RESULTS_DIR="$BLUEBELL_ROOT/results"                # default
+REPO_ROOT=$(git rev-parse --show-toplevel)
+SCRIPT_DIR="$REPO_ROOT/scripts"      # where this script + scripts/ live
+SOURCE_DIR="${SOURCE_DIR:-$SCRIPT_DIR}"   #harmless default.
+RESULTS_DIR="$SCRIPT_DIR/results"     #harmless default.
 
 # ---- Parse options ---------------------------------------------------------
 while getopts "s:r:" opt; do
@@ -57,7 +53,7 @@ fi
 # Ensure the results directory (and throughput subdirectory) exist
 mkdir -p "$RESULTS_DIR/throughput" "$RESULTS_DIR/sweep_logs" "$RESULTS_DIR/processed_sweeps"
 
-export SOURCE_DIR RESULTS_DIR BLUEBELL_ROOT
+export SOURCE_DIR RESULTS_DIR SCRIPT_DIR
 
 # ---- Throughput test Configuration ------------------------------------------
 if [ -z "${WGEN_BIN:-}" ]; then
@@ -73,7 +69,7 @@ PTRACES_OUT="$RESULTS_DIR/throughput/ptraces.json"
 
 # deploy_stack globals
 SPEC="${SPEC:-metafor}"
-OUTPUT_DIR="${OUTPUT_DIR:-build}"
+BLUEPRINT_BUILD_DIR="${RESULTS_DIR}/build"
 RETRIES="${RETRIES:-1}"
 QUEUE="${QUEUE:-100}"
 TIMEOUT="${TIMEOUT:-1}"
@@ -82,8 +78,8 @@ THREADS="${THREADS:-1}"
 TIMEOUT_US=$(($TIMEOUT*1000000))
 
 # ── Sweep parameters (exported) ──────────────────────────────────────
-export BASE_DIR="$BLUEBELL_ROOT"
-export SPEC OUTPUT_DIR QUEUE RETRIES TIMEOUT THREADS KS_THRESHOLD
+export BASE_DIR="$SCRIPT_DIR"
+export SPEC BLUEPRINT_BUILD_DIR QUEUE RETRIES TIMEOUT THREADS KS_THRESHOLD
 FAULT_DURATIONS="${FAULT_DURATIONS:-10 20 30}"
 RETRY_LIST="${RETRY_LIST:-1}"
 QUEUE_LIST="${QUEUE_LIST:-100}"
@@ -98,9 +94,9 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 LOGS_DIR="$RESULTS_DIR/sweep_logs"
 PROCESSED_DIR="$RESULTS_DIR/processed_sweeps/${TIMESTAMP}"
 
-ANALYSIS_SCRIPT="$BLUEBELL_ROOT/scripts/analyse_sweep.py"
-VENV_PYTHON="$BLUEBELL_ROOT/.venv/bin/python3"
-WLGEN="$SOURCE_DIR/$OUTPUT_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+ANALYSIS_SCRIPT="$SCRIPT_DIR/scripts/analyse_sweep.py"
+VENV_PYTHON="$SCRIPT_DIR/.venv/bin/python3"
+WLGEN="$BLUEPRINT_BUILD_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
 
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') | $*" | tee -a "$LOG_FILE"
@@ -109,11 +105,9 @@ log() {
 # ---- Deploy / teardown -----------------------------------------------------
 deploy_stack() {
     log "=== Deploying stack ==="
-    rm -rf "$SOURCE_DIR/build"
+    rm -rf "$BLUEPRINT_BUILD_DIR"
 
-    (
-        cd "$SOURCE_DIR" || exit 1
-        go run main.go -o "$OUTPUT_DIR" \
+    (   go run -C $SOURCE_DIR main.go -o "$BLUEPRINT_BUILD_DIR" \
             -w "$SPEC" \
             --threads "$THREADS" \
             --queue   "$QUEUE" \
@@ -124,19 +118,19 @@ deploy_stack() {
         exit 1
     }
 
-    if [ ! -d "$SOURCE_DIR/$OUTPUT_DIR" ]; then
-        log "ERROR: Build output directory $SOURCE_DIR/$OUTPUT_DIR missing"
+    if [ ! -d "$BLUEPRINT_BUILD_DIR" ]; then
+        log "ERROR: Build output directory $BLUEPRINT_BUILD_DIR missing"
         exit 1
     fi
 
-    WGEN_BIN="$SOURCE_DIR/$OUTPUT_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+    WGEN_BIN="$BLUEPRINT_BUILD_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
     if [ ! -x "$WGEN_BIN" ]; then
         log "ERROR: wlgen binary not found at $WGEN_BIN after build"
         exit 1
     fi
     export WGEN_BIN
 
-    pushd "$SOURCE_DIR/$OUTPUT_DIR" > /dev/null || exit 1
+    pushd "$BLUEPRINT_BUILD_DIR" > /dev/null || exit 1
     cp .local.env docker/.env
     pushd docker > /dev/null || exit 1
     docker compose up -d
@@ -238,7 +232,8 @@ exponential_search() {
         exit 1
     fi
 
-    failing_tput="$current_tput"
+    failing_tput=$(( current_tput * 2 )) #use double the current throughput
+    # to double-check if the current throughput value was the critical one
     log "Exponential phase complete. Last acceptable tput=${last_good_tput}; first failing tput=${failing_tput}"
 }
 
@@ -289,15 +284,13 @@ fetch_all_traces() {
     echo "Traces saved to ${TRACES_OUT}"
 
     # Run trace processing from the source directory
-    (
-        cd "$SOURCE_DIR" || exit 1
-        go run traces/main.go -f "$TRACES_OUT" -o "$PTRACES_OUT"
-    )
+    go run -C $REPO_ROOT/cmd/process_traces process_traces.go -f "$TRACES_OUT" -o "$PTRACES_OUT"
+    
 }
 
 # ---- Main -----------------------------------------------------------------
 main() {
-    cd "$BLUEBELL_ROOT"
+    cd "$SCRIPT_DIR"
 
     if [[ -n "$PEAK_THROUGHPUT_ARG" && "$PEAK_THROUGHPUT_ARG" =~ ^[0-9]+$ ]]; then
         PEAK_THROUGHPUT="$PEAK_THROUGHPUT_ARG"
@@ -313,12 +306,12 @@ main() {
     cd "$SOURCE_DIR/build"
     exponential_search
     binary_search
-    cd "$BLUEBELL_ROOT"
+    cd "$SCRIPT_DIR"
     teardown_stack
     deploy_stack
     cd "$SOURCE_DIR/build"
     run_peak_workload "$last_good_tput"
-    cd "$BLUEBELL_ROOT"
+    cd "$SCRIPT_DIR"
     fetch_all_traces
 
     # Clean up temporary CSV files from discovery (keep log file for reference)
@@ -328,8 +321,8 @@ main() {
     export PEAK_THROUGHPUT="$last_good_tput"
     log "Peak throughput = $PEAK_THROUGHPUT"
     teardown_stack
-    cd "$BLUEBELL_ROOT"
-    bash ./sweep.sh -s "$SOURCE_DIR" -r "$RESULTS_DIR"
+    cd "$SCRIPT_DIR"
+    # bash ./sweep.sh -s "$SOURCE_DIR" -r "$RESULTS_DIR"
 }
 
 main "$@"

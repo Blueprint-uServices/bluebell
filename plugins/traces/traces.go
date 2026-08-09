@@ -2,7 +2,6 @@ package traces
 
 import (
 	"encoding/json"
-	"flag"
 	"math"
 	"os"
 	"strings"
@@ -65,9 +64,6 @@ type Process struct {
 	ServiceName string `json:"serviceName"`
 	Tags        []Tag  `json:"tags"`
 }
-
-var file = flag.String("f", "", "The location of the trace file to be processed")
-var outputFile = flag.String("o", "", "The location of the output file")
 
 type OperationStats struct {
 	count   int
