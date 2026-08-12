@@ -1,28 +1,30 @@
 package main
 
 import (
+	"flag"
+
 	"github.com/blueprint-uservices/bluebell/examples/bbel_des/wiring/specs"
 	"github.com/blueprint-uservices/bluebell/plugins/metafor"
-	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/analysis"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 )
 
+var traceFile = flag.String("t", "", "Location of the trace file")
+
 func main() {
 	name := "des_exp"
-	processedTraceFile := "ptraces.json"
-	source := config.Source{
-		Name:        "S1",
-		Target:      "IfaceServer1",
-		API:         "Insert",
-		ArrivalRate: 100,
-		Timeout:     1,
-		Retry:       1,
+	flag.Parse()
+	if *traceFile == "" {
+		panic("No trace file provided, cannot build abstract topology!")
+	}
+	pass, err := metafor.NewServiceTopologyPass(*traceFile, metafor.DES)
+	if err != nil {
+		panic(err)
 	}
 	cmdbuilder.MakeAndExecuteWithPasses(
 		name,
-		[]analysis.IRAnalysisPass{metafor.NewMetaforPass(processedTraceFile, source)},
+		[]analysis.IRAnalysisPass{pass},
 		specs.Metafor,
 	)
-	metafor.PrintMetaforRep()
+	pass.PrintServiceTopology()
 }

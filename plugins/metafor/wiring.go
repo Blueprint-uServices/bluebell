@@ -17,7 +17,7 @@ func ParseMetaforSpec(filePath string) (config.MetaforConfig, error) {
 	return metaforparser.ParseIntoConfig(filePath)
 }
 
-func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
+func addServiceToSpec(spec wiring.WiringSpec, dynSpec servicegen.ServiceData, pkgName, serviceName, serviceType, output_dir string, _ ...string) string {
 	handlerName := serviceName + ".handler"
 
 	spec.Define(handlerName, &dynamicWorkflowHandler{}, func(ns wiring.Namespace) (ir.IRNode, error) {

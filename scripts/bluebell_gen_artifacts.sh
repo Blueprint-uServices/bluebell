@@ -18,6 +18,13 @@
 
 set -uo pipefail
 
+SPEC="${SPEC:-metafor}"
+RETRIES="${RETRIES:-1}"
+QUEUE="${QUEUE:-100}"
+TIMEOUT="${TIMEOUT:-1}"
+THREADS="${THREADS:-1}"
+
+
 # ---- Locate this script ----------------------------------------------------
 REPO_ROOT=$(git rev-parse --show-toplevel)
 SCRIPT_DIR="$REPO_ROOT/scripts"      # where this script + scripts/ live
@@ -72,13 +79,8 @@ TRACES_OUT="$RESULTS_DIR/throughput/traces_wlgen_proc.json"
 PTRACES_OUT="$RESULTS_DIR/throughput/ptraces.json"
 
 # deploy_stack globals
-SPEC="${SPEC:-metafor}"
-BLUEPRINT_BUILD_DIR="${RESULTS_DIR}/build"
-RETRIES="${RETRIES:-1}"
-QUEUE="${QUEUE:-100}"
-TIMEOUT="${TIMEOUT:-1}"
-THREADS="${THREADS:-1}"
 
+BLUEPRINT_BUILD_DIR="${RESULTS_DIR}/build"
 TIMEOUT_US=$(($TIMEOUT*1000000))
 
 # ── Sweep parameters (exported) ──────────────────────────────────────
@@ -154,8 +156,8 @@ teardown_stack() {
     log "=== Tearing down stack ==="
     pkill wlgen_proc || true
 
-    if [[ -d "${WIRING_DIR}/build/docker" ]]; then
-        pushd "${WIRING_DIR}/build/docker" > /dev/null || exit 1
+    if [[ -d "${BLUEPRINT_BUILD_DIR}/docker" ]]; then
+        pushd "${BLUEPRINT_BUILD_DIR}/docker" > /dev/null || exit 1
         docker compose down -v
         popd > /dev/null
     else
@@ -263,7 +265,7 @@ binary_search() {
     log "Binary search complete. Exact max acceptable tput=${last_good_tput} (first failing tput=${failing_tput})"
 }
 
-# ---- Phase 3: Peak-throughput run + trace capture --------------------------
+# ---- Phase 3: Peak-throughput run + trace capture + build artifacts--------------------------
 run_peak_workload() {
     local tput="$1"
     local outfile="$RESULTS_DIR/throughput/${OUTFILE_PREFIX}_peak_${tput}.csv"
@@ -296,24 +298,15 @@ fetch_all_traces() {
 main() {
     cd "$SCRIPT_DIR"
 
-    if [[ -n "$PEAK_THROUGHPUT_ARG" && "$PEAK_THROUGHPUT_ARG" =~ ^[0-9]+$ ]]; then
-        PEAK_THROUGHPUT="$PEAK_THROUGHPUT_ARG"
-        log "Using manually specified peak throughput: ${PEAK_THROUGHPUT}"
-        export PEAK_THROUGHPUT
-        log "Calling sweep.sh"
-        bash ./sweep.sh -s "$WIRING_DIR" -r "$RESULTS_DIR"
-        exit 0
-    fi
-
     # Full discovery
     deploy_stack
-    cd "$WIRING_DIR/build"
+    cd "$BLUEPRINT_BUILD_DIR"
     exponential_search
     binary_search
     cd "$SCRIPT_DIR"
     teardown_stack
     deploy_stack
-    cd "$WIRING_DIR/build"
+    cd "$BLUEPRINT_BUILD_DIR"
     run_peak_workload "$last_good_tput"
     cd "$SCRIPT_DIR"
     fetch_all_traces
@@ -326,7 +319,12 @@ main() {
     log "Peak throughput = $PEAK_THROUGHPUT"
     teardown_stack
     cd "$SCRIPT_DIR"
-    # bash ./sweep.sh -s "$WIRING_DIR" -r "$RESULTS_DIR"
+    go run -C $WIRING_DIR impl/main.go -o "$BLUEPRINT_BUILD_DIR" \
+            -w "$SPEC" \
+            --threads "$THREADS" \
+            --queue   "$QUEUE" \
+            --retries "$RETRIES" \
+            --timeout "$TIMEOUT"
 }
 
 main "$@"
