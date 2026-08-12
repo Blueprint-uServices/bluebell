@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""
-print_config_env.py
 
-Reads <wiring_dir>/sweep.config.json and prints shell-safe KEY=VALUE lines
-(values shell-quoted via shlex.quote), one per config field, flattening
-nested objects (e.g. deploy.threads -> THREADS) since every field name in
-sweep.config.json is unique across sections. Lists print as space-separated
-strings (e.g. RHO_VALUES="0.1 0.2 0.3"), ready for `read -a` on the bash
-side.
-
-This is the ONLY place that parses sweep.config.json -- every pipeline
-script gets its configuration by sourcing lib/load_config.sh, which shells
-out to this script and evals its output, rather than re-parsing JSON (or
-worse, re-hardcoding defaults) itself.
-"""
 import json
 import shlex
 import sys
