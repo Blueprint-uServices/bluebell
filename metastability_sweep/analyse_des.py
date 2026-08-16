@@ -1,49 +1,5 @@
 #!/usr/bin/env python3
-"""
-analyse_des.py
-==========================
-
-Standalone script that:
-  1. Walks a base directory looking for experiment subfolders (each containing
-     a `data/` folder with `*_exp_results.csv` files).
-  2. Reads experiment parameters (rho, rho_fault, fault_duration, sim_time,
-     fault_time, ...) out of each experiment's own `run_params.txt` file.
-  3. Classifies each experiment as 'stable', 'vulnerable', or 'metastable'
-     following the Bronson et al. definitions of system state, evaluated over
-     the last 3 time windows of the post-fault load period:
-
-        • Metastable : ANY of the last 3 windows has a goodput ratio below
-                        --goodput-threshold. This is the metastable failure
-                        state itself -- a permanent overload with ultra-low
-                        goodput that (per Bronson et al.) persists even after
-                        the triggering fault has been removed.
-        • Stable     : no window has ultra-low goodput, AND at least one
-                        window's KS statistic (vs. the pre-fault baseline) is
-                        below --ks-threshold -- i.e. the queueing behaviour
-                        has settled back to the low-load baseline at least
-                        once. A stable system is one under a low enough load
-                        that it recovers fully from temporary overloads.
-        • Vulnerable : no window has ultra-low goodput, but every window's KS
-                        statistic is at or above --ks-threshold -- the system
-                        handles the (high) offered load without its goodput
-                        collapsing, but its queueing behaviour never returns
-                        to the low-load baseline. High load that is handled
-                        fine on its own, but which has not been shown to be
-                        low enough to fully recover, and so may be tipped
-                        into a metastable failure by a future trigger.
-
-  4. Generates per‑server diagnostic plots (queue length, latency percentiles,
-     goodput over time) for each server in the experiment.
-  5. Produces a per‑experiment KS summary bar chart and a 2D vulnerability map
-     using the run‑level classification.
-
-Usage
------
-    python analyse_des.py --input-dir /path/to/experiments --output-dir ./plots \
-        --ks-threshold 0.1 \
-        --goodput-threshold 0.5 \
-        --comparison-window 10
-"""
+"""Classify DES abstract-model experiments as stable/vulnerable/metastable."""
 
 import argparse
 import glob
@@ -60,9 +16,6 @@ from scipy.interpolate import griddata
 from numpy.lib.stride_tricks import sliding_window_view
 from pathlib import Path
 
-# ──────────────────────────────────────────────────────────────────────────
-# Constants / column schema
-# ──────────────────────────────────────────────────────────────────────────
 CSV_COLUMNS = [
     "server",
     "timestamp",
@@ -85,16 +38,11 @@ CSV_COLUMNS = [
 
 DEFAULT_KS_THRESHOLD = 0.10
 DEFAULT_GOODPUT_THRESHOLD = 0.50
-DEFAULT_COMPARISON_WINDOW = 10.0
-NUM_LOAD_WINDOWS = 3  # "last 3 time windows of the load period"
+DEFAULT_PRE_FAULT_BASELINE_WINDOW = 10.0
+DEFAULT_POST_FAULT_COMPARISON_WINDOW = 10.0
 MIN_SAMPLES = 10
 
 REQUIRED_RUN_PARAMS = {"sim_time", "fault_time", "fault_duration"}
-
-
-# ──────────────────────────────────────────────────────────────────────────
-# Discovery / parsing helpers
-# ──────────────────────────────────────────────────────────────────────────
 
 
 def find_experiment_dirs(base_dir):
@@ -132,7 +80,6 @@ def load_run_params(exp_dir):
         )
         return None
 
-    # Compute fault_duration_pct if missing
     if "fault_duration_pct" not in params:
         if "fault_duration" in params and "sim_time" in params:
             params["fault_duration_pct"] = (
@@ -186,30 +133,7 @@ def load_experiment_events(data_dir):
     return events
 
 
-def get_load_windows(fault_end, sim_time, window_size, num_windows=NUM_LOAD_WINDOWS):
-    windows = []
-    for i in range(num_windows):
-        w_hi = sim_time - i * window_size
-        w_lo = w_hi - window_size
-        windows.append((w_lo, w_hi))
-    windows.reverse()  # chronological order, oldest -> newest
-
-    if windows[0][0] < fault_end:
-        return []  # load period too short
-    return windows
-
-
 def _window_drops_by_server(events, w_lo, w_hi):
-    """
-    Return {server: (n_dropped, n_total)} for the rows in [w_lo, w_hi].
-
-    `dropped` is a per-server cumulative counter, so the delta that tells us
-    how many drops happened *during* the window must be taken within each
-    server's own rows -- diffing across servers (e.g. on a timestamp-sorted,
-    multi-server frame) mixes unrelated counters and produces nonsense
-    (including spurious n_dropped values as large as another server's whole
-    cumulative count).
-    """
     mask = (events["timestamp"] >= w_lo) & (events["timestamp"] <= w_hi)
     win = events.loc[mask]
     result = {}
@@ -231,7 +155,6 @@ def _window_drops_by_server(events, w_lo, w_hi):
 
 
 def window_goodput_ratio(events, w_lo, w_hi):
-    """Aggregate (all-server) goodput ratio for the window."""
     per_server = _window_drops_by_server(events, w_lo, w_hi)
     n_total = sum(n for _, n in per_server.values())
     if n_total == 0:
@@ -242,7 +165,6 @@ def window_goodput_ratio(events, w_lo, w_hi):
 
 
 def window_goodput_by_server(events, w_lo, w_hi):
-    """Per-server goodput ratio for the window: {server: ratio}."""
     per_server = _window_drops_by_server(events, w_lo, w_hi)
     return {
         srv: (1.0 - (n_dropped / n_total))
@@ -258,11 +180,6 @@ def window_ks_statistic(events, baseline_latency, w_lo, w_hi):
         return None, len(win_latency)
     ks, _ = ks_2samp(baseline_latency, win_latency)
     return ks, len(win_latency)
-
-
-# ──────────────────────────────────────────────────────────────────────────
-# Per‑server diagnostic plots (unchanged, but now called only for visuals)
-# ──────────────────────────────────────────────────────────────────────────
 
 
 def plot_queue_vs_time(output_dir, events, server_tag=""):
@@ -359,29 +276,14 @@ def plot_goodput_vs_time(output_dir, events, window_size, server_tag=""):
     plt.close()
 
 
-# ──────────────────────────────────────────────────────────────────────────
-# Classification (run‑level, using combined events from all servers)
-# ──────────────────────────────────────────────────────────────────────────
-
-
 def classify_experiments(
-    base_dir, ks_threshold, goodput_threshold, comparison_window, output_dir
+    base_dir,
+    ks_threshold,
+    goodput_threshold,
+    pre_fault_baseline_window,
+    post_fault_comparison_window,
+    output_dir,
 ):
-    """
-    For each experiment:
-      1. Build the pre-fault baseline latency sample from *all* servers.
-      2. Build the last NUM_LOAD_WINDOWS windows of the post-fault load period.
-      3. For each window compute a goodput ratio (using the cumulative dropped
-         counter across all servers) and a KS statistic (vs. the combined
-         baseline) across all servers.
-      4. Apply the Bronson et al. classification rule to the run:
-           - metastable  if ANY window's goodput ratio < goodput_threshold
-           - stable      if no window is ultra‑low‑goodput AND
-                            ANY window's KS < ks_threshold
-           - vulnerable  otherwise
-      Additionally, generate per‑server diagnostic plots (queue, latency, goodput)
-      for every server in the run.
-    """
     results = []
     exp_dirs = sorted(find_experiment_dirs(base_dir))
     if not exp_dirs:
@@ -397,11 +299,20 @@ def classify_experiments(
         fault_start = params["fault_time"]
         fault_end = fault_start + params["fault_duration"]
 
-        pre_lo, pre_hi = 0.0, comparison_window
+        pre_lo, pre_hi = 0.0, pre_fault_baseline_window
         if pre_hi > fault_start:
             print(
-                f"  Skipping {d}: comparison_window={comparison_window} makes the "
-                f"pre-fault window [0, {pre_hi}) overlap fault_time={fault_start}"
+                f"  Skipping {d}: pre_fault_baseline_window={pre_fault_baseline_window} "
+                f"makes the pre-fault window [0, {pre_hi}) overlap fault_time={fault_start}"
+            )
+            continue
+
+        post_lo, post_hi = sim_time - post_fault_comparison_window, sim_time
+        if post_lo < fault_end:
+            print(
+                f"  Skipping {d}: post_fault_comparison_window={post_fault_comparison_window} "
+                f"makes the post-fault window [{post_lo}, {post_hi}) overlap the fault "
+                f"itself (fault ends at {fault_end})"
             )
             continue
 
@@ -415,7 +326,6 @@ def classify_experiments(
             print(f"  Skipping {d}: no readable event data")
             continue
 
-        # Combined baseline from all servers
         pre_mask = (events["timestamp"] >= pre_lo) & (events["timestamp"] < pre_hi)
         baseline_latency = events.loc[pre_mask, "latency"].to_numpy(dtype=float)
         if len(baseline_latency) < MIN_SAMPLES:
@@ -425,64 +335,29 @@ def classify_experiments(
             )
             continue
 
-        windows = get_load_windows(
-            fault_end, sim_time, comparison_window, NUM_LOAD_WINDOWS
-        )
-        if not windows:
+        goodput, n_gp = window_goodput_ratio(events, post_lo, post_hi)
+        if goodput is None:
+            print(f"  Skipping {d}: no event rows in window [{post_lo}, {post_hi}]")
+            continue
+
+        per_server_goodput = window_goodput_by_server(events, post_lo, post_hi)
+        if per_server_goodput:
+            worst_server_id = min(per_server_goodput, key=per_server_goodput.get)
+            worst_server_goodput = per_server_goodput[worst_server_id]
+        else:
+            worst_server_id, worst_server_goodput = None, goodput
+
+        ks, n_ks = window_ks_statistic(events, baseline_latency, post_lo, post_hi)
+        if ks is None:
             print(
-                f"  Skipping {d}: post-fault load period [{fault_end}, {sim_time}] is too "
-                f"short to fit {NUM_LOAD_WINDOWS} windows of size {comparison_window}"
+                f"  Skipping {d}: only {n_ks} latency samples in comparison window "
+                f"[{post_lo}, {post_hi}] (need >= {MIN_SAMPLES})"
             )
             continue
 
-        # Compute KS and goodput for the whole run over the last 3 windows
-        ks_values, goodput_values, per_server_min_values = [], [], []
-        worst_server_goodput, worst_server_id, worst_server_window = None, None, None
-        skip = False
-        for w_lo, w_hi in windows:
-            # goodput: computed per-server (each server has its own cumulative
-            # `dropped` counter), then combined for the aggregate ratio
-            goodput, n_gp = window_goodput_ratio(events, w_lo, w_hi)
-            if goodput is None:
-                print(f"  Skipping {d}: no event rows in window [{w_lo}, {w_hi}]")
-                skip = True
-                break
-
-            # Per-server goodput ratios for this window -- used so that a
-            # single server collapsing isn't masked by other servers'
-            # healthy traffic when ratios are combined into one number.
-            per_server_goodput = window_goodput_by_server(events, w_lo, w_hi)
-            if per_server_goodput:
-                window_worst_srv = min(per_server_goodput, key=per_server_goodput.get)
-                window_worst_val = per_server_goodput[window_worst_srv]
-            else:
-                window_worst_srv, window_worst_val = None, goodput
-            per_server_min_values.append(window_worst_val)
-            if worst_server_goodput is None or window_worst_val < worst_server_goodput:
-                worst_server_goodput = window_worst_val
-                worst_server_id = window_worst_srv
-                worst_server_window = (w_lo, w_hi)
-
-            # KS: using the combined baseline and the latency samples in this window from all servers
-            mask = (events["timestamp"] >= w_lo) & (events["timestamp"] <= w_hi)
-            win_latency = events.loc[mask, "latency"].to_numpy(dtype=float)
-            if len(win_latency) < MIN_SAMPLES or len(baseline_latency) < MIN_SAMPLES:
-                print(
-                    f"  Skipping {d}: only {len(win_latency)} latency samples in window "
-                    f"[{w_lo}, {w_hi}] (need >= {MIN_SAMPLES})"
-                )
-                skip = True
-                break
-            ks, _ = ks_2samp(baseline_latency, win_latency)
-            ks_values.append(ks)
-            goodput_values.append(goodput)
-
-        if skip:
-            continue
-
-        if min(per_server_min_values) < goodput_threshold:
+        if worst_server_goodput < goodput_threshold:
             label = "metastable"
-        elif min(ks_values) < ks_threshold:
+        elif ks < ks_threshold:
             label = "stable"
         else:
             label = "vulnerable"
@@ -492,23 +367,20 @@ def classify_experiments(
             **params,
             "exp_id": exp_id,
             "label": label,
-            "ks_min": min(ks_values),
-            "ks_max": max(ks_values),
-            "goodput_min": min(goodput_values),
-            "goodput_min_per_server": min(per_server_min_values),
-            "goodput_min_per_server_id": worst_server_id,
-            "ks_windows": ks_values,
-            "goodput_windows": goodput_values,
-            "goodput_per_server_min_windows": per_server_min_values,
-            "load_windows": windows,
+            "ks": ks,
+            "goodput": goodput,
+            "goodput_worst_server": worst_server_goodput,
+            "goodput_worst_server_id": worst_server_id,
             "baseline_size": len(baseline_latency),
-            "comparison_window": comparison_window,
+            "pre_fault_baseline_window": pre_fault_baseline_window,
+            "post_fault_comparison_window": post_fault_comparison_window,
             "pre_lo": pre_lo,
             "pre_hi": pre_hi,
+            "post_lo": post_lo,
+            "post_hi": post_hi,
         }
         results.append(rec)
 
-        # ── Per‑server diagnostic plots (still generated, but classification is run‑level) ──
         servers = events["server"].unique()
         srv_out_dir = output_dir / exp_id
         srv_out_dir.mkdir(parents=True, exist_ok=True)
@@ -520,15 +392,10 @@ def classify_experiments(
             plot_queue_vs_time(srv_out_dir, srv_events, server_tag=tag)
             plot_latency_percentiles_vs_time(srv_out_dir, srv_events, server_tag=tag)
             plot_goodput_vs_time(
-                srv_out_dir, srv_events, comparison_window, server_tag=tag
+                srv_out_dir, srv_events, post_fault_comparison_window, server_tag=tag
             )
 
     return pd.DataFrame(results)
-
-
-# ──────────────────────────────────────────────────────────────────────────
-# Aggregate plotting
-# ──────────────────────────────────────────────────────────────────────────
 
 
 def plot_ks_summary(df_results, ks_threshold, goodput_threshold, save_path=None):
@@ -557,7 +424,7 @@ def plot_ks_summary(df_results, ks_threshold, goodput_threshold, save_path=None)
     colors = [color_map[lbl] for lbl in df_sorted["label"]]
     fig_width = max(8, 0.6 * n)
     fig, ax = plt.subplots(figsize=(fig_width, 6))
-    ax.bar(range(n), df_sorted["ks_min"], color=colors)
+    ax.bar(range(n), df_sorted["ks"], color=colors)
     ax.axhline(
         ks_threshold,
         color="#e67e22",
@@ -568,7 +435,7 @@ def plot_ks_summary(df_results, ks_threshold, goodput_threshold, save_path=None)
     ax.set_xticks(range(n))
     ax.set_xticklabels(labels, rotation=90, fontsize=7)
     ax.set_ylabel(
-        "min KS statistic across last 3 load windows (vs. pre-fault baseline)"
+        "KS statistic, post-fault comparison window vs. pre-fault baseline"
     )
     ax.set_title(
         f"KS Summary  (ks_threshold={ks_threshold}, goodput_threshold={goodput_threshold},  "
@@ -593,11 +460,10 @@ def plot_ks_summary(df_results, ks_threshold, goodput_threshold, save_path=None)
             "rho_fault",
             "fault_duration",
             "fault_duration_pct",
-            "ks_min",
-            "ks_max",
-            "goodput_min",
-            "goodput_min_per_server",
-            "goodput_min_per_server_id",
+            "ks",
+            "goodput",
+            "goodput_worst_server",
+            "goodput_worst_server_id",
             "label",
         ]
         if c in df_results.columns
@@ -641,8 +507,6 @@ def plot_vulnerability_analysis(
     ]
     boundary_levels = [0.5, 1.5]
 
-    # Legend handles are the same regardless of which regions actually
-    # appear in a given split, so build them once up front.
     legend_handles = [
         Patch(
             facecolor=region_colors[lbl],
@@ -734,16 +598,12 @@ def plot_vulnerability_analysis(
             plt.show()
 
 
-# ──────────────────────────────────────────────────────────────────────────
-# CLI entry point
-# ──────────────────────────────────────────────────────────────────────────
-
-
 def main():
     parser = argparse.ArgumentParser(
         description="Classify experiments using the Bronson et al. stable / "
-        "vulnerable / metastable definitions (goodput + KS over the last 3 "
-        "load-period windows). Run‑level classification; per‑server diagnostic plots."
+        "vulnerable / metastable definitions (goodput + KS, pre-fault baseline "
+        "window vs. post-fault comparison window). Run‑level classification; "
+        "per‑server diagnostic plots."
     )
     parser.add_argument(
         "--input-dir",
@@ -770,10 +630,19 @@ def main():
         help=f"Goodput threshold (default: {DEFAULT_GOODPUT_THRESHOLD})",
     )
     parser.add_argument(
-        "--comparison-window",
+        "--pre-fault-baseline-window",
         type=float,
-        default=DEFAULT_COMPARISON_WINDOW,
-        help=f"Window length in seconds (default: {DEFAULT_COMPARISON_WINDOW})",
+        default=DEFAULT_PRE_FAULT_BASELINE_WINDOW,
+        help="Length in seconds of the pre-fault baseline window, always "
+        f"[0, this) (default: {DEFAULT_PRE_FAULT_BASELINE_WINDOW})",
+    )
+    parser.add_argument(
+        "--post-fault-comparison-window",
+        type=float,
+        default=DEFAULT_POST_FAULT_COMPARISON_WINDOW,
+        help="Length in seconds of the post-fault comparison window, always "
+        "[sim_time - this, sim_time) -- i.e. always ending at the "
+        f"experiment's end time (default: {DEFAULT_POST_FAULT_COMPARISON_WINDOW})",
     )
     parser.add_argument(
         "--split-col",
@@ -791,7 +660,8 @@ def main():
         base_dir=args.input_dir,
         ks_threshold=args.ks_threshold,
         goodput_threshold=args.goodput_threshold,
-        comparison_window=args.comparison_window,
+        pre_fault_baseline_window=args.pre_fault_baseline_window,
+        post_fault_comparison_window=args.post_fault_comparison_window,
         output_dir=output_dir,
     )
 
@@ -799,7 +669,6 @@ def main():
         print("No valid experiments found.")
         sys.exit(0)
 
-    # Summary
     cols = [
         c
         for c in [
@@ -807,11 +676,10 @@ def main():
             "rho_fault",
             "fault_duration",
             "fault_duration_pct",
-            "ks_min",
-            "ks_max",
-            "goodput_min",
-            "goodput_min_per_server",
-            "goodput_min_per_server_id",
+            "ks",
+            "goodput",
+            "goodput_worst_server",
+            "goodput_worst_server_id",
             "label",
         ]
         if c in df_results.columns
@@ -819,18 +687,7 @@ def main():
     print(df_results[cols].to_string(index=False))
 
     results_csv_path = output_dir / "classification_results.csv"
-    export_cols = [
-        c
-        for c in df_results.columns
-        if c
-        not in (
-            "ks_windows",
-            "goodput_windows",
-            "goodput_per_server_min_windows",
-            "load_windows",
-        )
-    ]
-    df_results[export_cols].to_csv(results_csv_path, index=False)
+    df_results.to_csv(results_csv_path, index=False)
     print(f"Saved: {results_csv_path}")
 
     ks_summary_path = output_dir / "ks_summary.png"

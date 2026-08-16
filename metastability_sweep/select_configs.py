@@ -1,29 +1,5 @@
 #!/usr/bin/env python3
-"""
-select_configs.py
-
-Stage 2 of the metastability pipeline. Reads the classification_results.csv
-produced by sweep_abstract.sh (via analyse_des.py) and selects every
-(rho, fault_duration) configuration the abstract model flagged as
-"vulnerable" or "metastable" -- the two states worth confirming against the
-real system: metastable is the failure mode itself, vulnerable is "handles
-the load, but hasn't shown it recovers" and so is a candidate for tipping
-into metastability under the real system's actual (imperfectly-modeled)
-behavior.
-
-"stable" configs are dropped: the abstract model already showed they
-recover, so there's little reason to spend real-system runtime confirming
-that.
-
-Usage:
-    python3 select_configs.py \
-        --input classification_results.csv \
-        --output candidate_configs.csv \
-        [--include stable,vulnerable,metastable]
-
-Output columns: rho, rho_fault, fault_duration, fault_duration_pct, label
-(sorted by label then rho then fault_duration, for readability).
-"""
+"""Filter classification_results.csv to vulnerable/metastable configs."""
 import argparse
 import sys
 

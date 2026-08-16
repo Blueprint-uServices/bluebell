@@ -1,43 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ─────────────────────────────────────────────────────────────────────────────
-# sweep_abstract.sh
-#
-# Stage 1 of the metastability pipeline. Runs the Metafor DES abstract-model
-# script over a 2D grid -- request rate (rho) x fault duration -- at a
-# single, FIXED fault size (rho_fault), then classifies every point with
-# analyse_des.py.
-#
-# This is des.sh generalized: des.sh swept rho x rho_fault x fault_duration
-# (3D); here rho_fault is one fixed value (the "fault size" the caller
-# wants to hold constant while varying the other two dimensions).
-#
-# ALL parameters -- the rho grid, rho_fault, fault durations, warmup/tail,
-# DES script params, classification thresholds, even which trace file the
-# abstract model itself is built from -- come from
-# <WIRING_DIR>/sweep.config.json (see lib/load_config.sh and
-# sweep.config.example.json). Nothing here is hardcoded or taken from a
-# flag, so this stage and sweep_real.sh (stage 3) can never sweep a
-# different rho_fault than each other by accident.
-#
-# Usage:
-#   sweep_abstract.sh -s WIRING_DIR -r RESULTS_DIR [--des-script PATH]
-#
-# -s WIRING_DIR : project wiring directory (contains impl/, abstract/,
-#                 specs/, and sweep.config.json)
-# -r RESULTS_DIR: where to write the sweep + classification output
-# --des-script PATH : skip build_abstract.sh and use an already-built
-#                      *_metafor_des_dsl.py script instead
-#
-# Output:
-#   $RESULTS_DIR/des_sweep/<run dirs>/                    -- one dir per (rho, fault_duration)
-#   $RESULTS_DIR/des_analysis/classification_results.csv  -- label per config
-#   $RESULTS_DIR/des_analysis/*.png                        -- diagnostic plots
-#
-# classification_results.csv is what select_configs.py (stage 2) reads.
-# ─────────────────────────────────────────────────────────────────────────────
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/load_config.sh
 source "$SCRIPT_DIR/lib/load_config.sh"
@@ -71,7 +34,6 @@ fi
 
 load_pipeline_config "$WIRING_DIR"
 
-# ── Build (or reuse) the DES script ──────────────────────────────────────────
 if [[ -n "$DES_SCRIPT_OVERRIDE" ]]; then
     SCRIPT_ABS="$(realpath "$DES_SCRIPT_OVERRIDE")"
 else
@@ -142,7 +104,8 @@ ensure_venv "$WIRING_DIR"
 "$VENV_PYTHON" "$SCRIPT_DIR/analyse_des.py" \
     --ks-threshold "$KS_THRESHOLD" \
     --goodput-threshold "$GOODPUT_THRESHOLD" \
-    --comparison-window "$COMPARISON_WINDOW" \
+    --pre-fault-baseline-window "$PRE_FAULT_BASELINE_WINDOW" \
+    --post-fault-comparison-window "$POST_FAULT_COMPARISON_WINDOW" \
     --input-dir "$SWEEP_DIR" \
     --output-dir "$RESULTS_DIR/des_analysis"
 

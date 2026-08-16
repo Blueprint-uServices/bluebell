@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ─────────────────────────────────────────────────────────────────────────────
-# run_pipeline.sh
-#
-# End-to-end metastability pipeline for a Blueprint project: sweeps request
-# rate x fault duration (fixed fault size) in the abstract DES model first,
-# then replays only the configs it flagged vulnerable/metastable against
-# the real, deployed system, and reports whether each was confirmed.
-#
-# EVERYTHING about the sweep -- deploy params, servers, the rho grid,
-# rho_fault, fault durations, warmup/tail, DES params, classification
-# thresholds, even the trace file the abstract model is built from -- comes
-# from ONE file: <WIRING_DIR>/sweep.config.json. Copy
-# sweep.config.example.json into your wiring directory (next to impl/,
-# abstract/, specs/) as sweep.config.json and edit it there; nothing else
-# in this pipeline needs touching.
-#
-# Stages:
-#   0.  discover_peak.sh   -- find the real system's peak throughput
-#   0b. build_abstract.sh  -- build the DES python script from the wiring dir
-#   1.  sweep_abstract.sh  -- 2D sweep in the abstract model + classify
-#   2.  select_configs.py  -- keep only vulnerable/metastable configs
-#   3.  sweep_real.sh      -- replay those configs on the real system + classify
-#   4.  compare_results.py -- report which predictions the real system confirmed
-#
-# Usage:
-#   run_pipeline.sh -s WIRING_DIR -r RESULTS_DIR [--peak-throughput N]
-#
-# --peak-throughput skips stage 0 (e.g. if you already know it from a
-# previous run, or from bluebell_run.sh) and uses the given value directly.
-# ─────────────────────────────────────────────────────────────────────────────
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 WIRING_DIR=""
@@ -67,20 +36,24 @@ fi
 
 section() { echo; echo "########################################################"; echo "# $*"; echo "########################################################"; }
 
-# ── Stage 0: peak-throughput discovery ────────────────────────────────────────
 if [[ -z "$PEAK_THROUGHPUT" ]]; then
     section "Stage 0: discovering peak throughput"
     PEAK_THROUGHPUT="$("$SCRIPT_DIR/discover_peak.sh" -s "$WIRING_DIR" -r "$RESULTS_DIR" | tail -n1)"
+    if [[ ! -f "$WIRING_DIR/abstract/ptraces.json" ]]; then
+        echo "WARNING: discover_peak.sh did not produce a processed trace file" \
+             "(Jaeger unreachable, or cmd/process_traces not found)." >&2
+        echo "Place a processed trace file at $WIRING_DIR/abstract/ptraces.json before" \
+             "stage 1 runs, or it will fail." >&2
+    fi
 else
     section "Stage 0: skipped (--peak-throughput $PEAK_THROUGHPUT given)"
+    echo "No fresh trace file will be captured; $WIRING_DIR/abstract/ptraces.json must already exist."
 fi
 echo "Peak throughput: $PEAK_THROUGHPUT"
 
-# ── Stage 1: abstract-model 2D sweep + classification ─────────────────────────
 section "Stage 1: abstract-model sweep"
 "$SCRIPT_DIR/sweep_abstract.sh" -s "$WIRING_DIR" -r "$RESULTS_DIR"
 
-# ── Stage 2: select vulnerable/metastable configs ─────────────────────────────
 section "Stage 2: selecting vulnerable/metastable configs"
 CANDIDATES_CSV="$RESULTS_DIR/candidate_configs.csv"
 python3 "$SCRIPT_DIR/select_configs.py" \
@@ -94,12 +67,10 @@ if [[ "$N_CANDIDATES" -le 0 ]]; then
     exit 0
 fi
 
-# ── Stage 3: real-system sweep of just those configs ──────────────────────────
 section "Stage 3: real-system sweep ($N_CANDIDATES config(s))"
 "$SCRIPT_DIR/sweep_real.sh" -s "$WIRING_DIR" -r "$RESULTS_DIR" \
     --peak-throughput "$PEAK_THROUGHPUT" --configs "$CANDIDATES_CSV"
 
-# ── Stage 4: compare abstract predictions to real-system results ──────────────
 section "Stage 4: comparing abstract predictions to real-system results"
 python3 "$SCRIPT_DIR/compare_results.py" \
     --wiring-dir "$WIRING_DIR" \

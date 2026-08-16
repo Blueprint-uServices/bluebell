@@ -1,60 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ─────────────────────────────────────────────────────────────────────────────
-# sweep_real.sh
-#
-# Stage 3 of the metastability pipeline -- this is bluebell_run.sh's
-# "sweep.sh". Its data-collection mechanism (how load is applied, how
-# queue-depth data is captured, the meta.env schema, per-run container
-# restarts, and the final archiving/reporting) is taken directly from the
-# reference sweep.sh this pipeline was built against, adapted to run only
-# the specific (rho, fault_duration) candidates selected by stage 2 instead
-# of an exhaustive percent-based grid, and to pull every parameter from
-# <WIRING_DIR>/sweep.config.json instead of environment-variable defaults.
-#
-# Deploys the actual (containerized) system once, then replays every
-# candidate config against it at the SAME fixed fault size (rho_fault) used
-# in the abstract sweep -- both stages read rho_fault from the same config
-# file, so it can't drift between them -- converting rho/rho_fault into
-# real request rates via the peak throughput discovered in stage 0:
-#
-#   baseline_rps = rho        * PEAK_THROUGHPUT
-#   spike_rps    = RHO_FAULT  * PEAK_THROUGHPUT     (target TOTAL rate during the fault)
-#
-# Per the reference script, the fault isn't a second, independent load
-# stream -- it's additive: baseline traffic keeps running underneath it, so
-# only the incremental delta needs to be issued to reach spike_rps total:
-#
-#   spike_delta = spike_rps - baseline_rps
-#
-# (skipped, like the reference script, if spike_delta <= 0 -- i.e. if a
-# candidate's own baseline rate already meets or exceeds the fixed fault
-# target, there's no meaningful "spike" left to layer on).
-#
-# Per run:
-#   - baseline wlgen_proc runs in the background for WARMUP+TAIL seconds
-#     at baseline_rps, writing baseline.csv
-#   - after WARMUP seconds, a second wlgen_proc runs in the background for
-#     fault_duration seconds at spike_delta, writing spike.csv -- baseline
-#     and spike run concurrently, so total offered load during the fault
-#     window is baseline_rps + spike_delta = spike_rps
-#   - after sleeping TAIL more seconds, each configured server's queue-depth
-#     log is collected via `docker logs <container> | grep LOG`
-#     (lib/collect_queue_logs.sh) -- servers already log this themselves,
-#     there's no live sampling to do
-#   - the container stack is restarted (not rebuilt) before the next run,
-#     so runs don't inherit queue/connection state from the previous one
-#
-# ALL parameters (deploy config, servers, warmup/tail, rho_fault,
-# classification thresholds) come from <WIRING_DIR>/sweep.config.json --
-# see lib/load_config.sh.
-#
-# Usage:
-#   sweep_real.sh -s WIRING_DIR -r RESULTS_DIR \
-#       --peak-throughput 4200 --configs candidate_configs.csv
-# ─────────────────────────────────────────────────────────────────────────────
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/load_config.sh
 source "$SCRIPT_DIR/lib/load_config.sh"
@@ -122,13 +68,10 @@ mkdir -p "$SWEEP_LOGS_DIR"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') | $*"; }
 
-# ── Build once, restart (not rebuild) between runs -- matches the reference
-#    sweep.sh's per-run docker compose down/up cycle, so state (queues, open
-#    connections) from one run doesn't leak into the next. ──────────────────
 build_stack() {
     log "=== Building stack (threads=$THREADS queue=$QUEUE retries=$RETRIES timeout=$TIMEOUT) ==="
     rm -rf "$BUILD_DIR"
-    go run -C "$WIRING_DIR" impl/main.go -o "$BUILD_DIR" \
+    go run -C "$WIRING_DIR/impl" main.go -o "$BUILD_DIR" \
         -w "$SPEC" --threads "$THREADS" --queue "$QUEUE" \
         --retries "$RETRIES" --timeout "$TIMEOUT" || { log "ERROR: go run failed"; exit 1; }
 
@@ -159,7 +102,6 @@ trap teardown_stack EXIT
 
 build_stack
 
-# ── Read candidate configs (rho,fault_duration) ──────────────────────────────
 mapfile -t CONFIG_LINES < <(python3 - "$CONFIGS_CSV" <<'PYEOF'
 import csv, sys
 with open(sys.argv[1]) as f:
@@ -233,6 +175,7 @@ THREADS=${THREADS}
 PEAK_THROUGHPUT=${PEAK_THROUGHPUT}
 RHO_FAULT=${RHO_FAULT}
 LOAD_OFFSET_MS=$(( LOAD_START - BASELINE_START ))
+TOTAL_DURATION_S=${BASELINE_DR}
 EOF
 
     log "Run ${run_name} complete -> ${run_dir}"
@@ -246,11 +189,9 @@ log "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidat
 teardown_stack
 trap - EXIT
 
-# ── Archive this sweep's logs, matching the reference script's convention ────
 mkdir -p "$PROCESSED_DIR/logs"
 cp -r "$SWEEP_LOGS_DIR/." "$PROCESSED_DIR/logs/"
 
-# ── Analysis ──────────────────────────────────────────────────────────────────
 log "=== Classifying real-system runs with analyse_sweep.py ==="
 ensure_venv "$WIRING_DIR"
 "$VENV_PYTHON" "$SCRIPT_DIR/analyse_sweep.py" \
@@ -258,9 +199,8 @@ ensure_venv "$WIRING_DIR"
     --output-dir "$PROCESSED_DIR/analysis" \
     --ks-threshold "$KS_THRESHOLD" \
     --goodput-threshold "$GOODPUT_THRESHOLD" \
-    --n-windows "$N_WINDOWS" \
-    --settling-window "$SETTLING_WINDOW" \
-    --classification-window "$CLASSIFICATION_WINDOW" \
+    --pre-fault-baseline-window "$PRE_FAULT_BASELINE_WINDOW" \
+    --post-fault-comparison-window "$POST_FAULT_COMPARISON_WINDOW" \
     --queue-size "$QUEUE" --retries "$RETRIES" --timeout "$TIMEOUT" --thread-count "$THREADS"
 
 N_RUNS=$(find "$PROCESSED_DIR/logs" -name "meta.env" | wc -l)
@@ -276,6 +216,8 @@ Warmup/tail (s)             : $WARMUP / $TAIL
 Total runs                   : $N_RUNS
 KS threshold                  : $KS_THRESHOLD
 Goodput threshold               : $GOODPUT_THRESHOLD
+Pre-fault baseline window         : ${PRE_FAULT_BASELINE_WINDOW}s
+Post-fault comparison window       : ${POST_FAULT_COMPARISON_WINDOW}s
 EOF
 
 log "Done. Real-system results: $PROCESSED_DIR/analysis/"
@@ -284,6 +226,4 @@ echo "✔ Results saved to $PROCESSED_DIR/"
 echo "  $(find "$PROCESSED_DIR" -name "*.png" | wc -l) plots | $N_RUNS runs"
 cat "$PROCESSED_DIR/sweep_params.txt"
 
-# Also symlink the most recent processed sweep to a stable path so
-# compare_results.py (stage 4) doesn't need to know the timestamp.
 ln -sfn "$PROCESSED_DIR" "$RESULTS_DIR/real_analysis_latest"

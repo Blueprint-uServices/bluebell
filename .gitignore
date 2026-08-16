@@ -33,3 +33,4 @@ examples/bbel_des/.venv/*
 scripts/.venv/*
 scripts/results/*
 experiments/*
+metastability_sweep/results

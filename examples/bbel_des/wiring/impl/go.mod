@@ -2,22 +2,18 @@ module github.com/blueprint-uservices/bluebell/examples/bbel_des/wiring/impl
 
 go 1.24.0
 
-require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa
+require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260123095431-725863e3b8fa // indirect
 
-require github.com/blueprint-uservices/bluebell/examples/bbel_des/workflow v0.0.0
+require github.com/blueprint-uservices/bluebell/examples/bbel_des/workflow v0.0.0 // indirect
 
-require github.com/blueprint-uservices/bluebell/examples/bbel_des/workload v0.0.0
+require github.com/blueprint-uservices/bluebell/examples/bbel_des/workload v0.0.0 // indirect
 
 require github.com/blueprint-uservices/bluebell/examples/bbel_des/wiring v0.0.0
 
+require github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc
 
 require (
-	github.com/blueprint-uservices/bluebell/plugins/metafor v0.0.0-00010101000000-000000000000
-	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0
-	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc
-)
-
-require (
+	github.com/blueprint-uservices/bluebell/plugins/workerpool v0.0.0 // indirect
 	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20260621220031-8ce9074a5ddc // indirect
 	github.com/go-logr/logr v1.4.1 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -37,7 +33,6 @@ require (
 	golang.org/x/mod v0.32.0 // indirect
 	golang.org/x/sync v0.19.0 // indirect
 	golang.org/x/sys v0.40.0 // indirect
-	golang.org/x/text v0.33.0 // indirect
 	golang.org/x/tools v0.41.0 // indirect
 	gonum.org/v1/gonum v0.15.1 // indirect
 )

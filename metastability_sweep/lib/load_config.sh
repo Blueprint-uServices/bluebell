@@ -20,6 +20,6 @@ load_pipeline_config() {
     out="$(python3 "${lib_dir}/print_config_env.py" "$config_file")" || exit 1
     eval "$out"
 
-    # shellcheck disable=SC2034  # consumed by every caller after sourcing this file, not by load_config.sh itself
+    # shellcheck disable=SC2034
     CONFIG_FILE="$config_file"
 }

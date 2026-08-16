@@ -1,36 +1,5 @@
 #!/usr/bin/env python3
-"""
-compare_results.py
-
-Stage 4 of the metastability pipeline. Joins:
-  - the abstract model's predictions for the configs that were selected for
-    real-system testing (from candidate_configs.csv, stage 2), and
-  - the real system's own classification of those same configs (derived
-    here by calling analyse_sweep.py's load_sweep() directly against the
-    sweep_logs/ directory stage 3 produced -- analyse_sweep.py itself only
-    plots and prints, it doesn't export a classification CSV, so this
-    imports it as a library rather than re-implementing its classifier)
-
-into one per-config report showing whether the real system CONFIRMED the
-abstract model's vulnerable/metastable prediction, and prints a summary.
-
-A real-system run has one label per (run, server) pair; this reduces each
-run to a single worst-case label across its servers (metastable > vulnerable
-> stable) before comparing against the abstract model's run-level label,
-since the abstract classification is also run-level.
-
-Usage:
-    python3 compare_results.py \
-        --wiring-dir /path/to/wiring \
-        --candidates candidate_configs.csv \
-        --real-sweep-dir sweep_logs \
-        --output confirmed_metastability_report.csv
-
---wiring-dir points at the project's wiring directory so ks_threshold and
-goodput_threshold are read from its sweep.config.json (the same single
-source of truth every other stage uses) -- pass --ks-threshold /
---goodput-threshold explicitly to override just for this comparison.
-"""
+"""Compare abstract-model predictions to real-system classification."""
 import argparse
 import json
 import sys
@@ -45,15 +14,14 @@ def worst_case_label(labels):
     return max(labels, key=lambda l: SEVERITY.get(l, -1))
 
 
-def load_thresholds_from_config(wiring_dir):
+def load_classification_config(wiring_dir):
     config_path = Path(wiring_dir) / "sweep.config.json"
     if not config_path.is_file():
         print(f"ERROR: no config file at {config_path}", file=sys.stderr)
         sys.exit(1)
     with open(config_path) as f:
         cfg = json.load(f)
-    classification = cfg.get("classification", {})
-    return classification.get("ks_threshold"), classification.get("goodput_threshold")
+    return cfg.get("classification", {})
 
 
 def main():
@@ -64,11 +32,13 @@ def main():
     ap.add_argument(
         "--wiring-dir",
         default=None,
-        help="Project wiring directory; ks/goodput thresholds are read from "
+        help="Project wiring directory; classification settings are read from "
         "<wiring-dir>/sweep.config.json unless overridden below.",
     )
     ap.add_argument("--ks-threshold", type=float, default=None, help="Overrides sweep.config.json")
     ap.add_argument("--goodput-threshold", type=float, default=None, help="Overrides sweep.config.json")
+    ap.add_argument("--pre-fault-baseline-window", type=float, default=None, help="Overrides sweep.config.json")
+    ap.add_argument("--post-fault-comparison-window", type=float, default=None, help="Overrides sweep.config.json")
     ap.add_argument(
         "--analyse-sweep-module",
         default=None,
@@ -76,22 +46,34 @@ def main():
     )
     args = ap.parse_args()
 
-    ks_threshold, goodput_threshold = args.ks_threshold, args.goodput_threshold
-    if args.wiring_dir and (ks_threshold is None or goodput_threshold is None):
-        cfg_ks, cfg_goodput = load_thresholds_from_config(args.wiring_dir)
-        ks_threshold = ks_threshold if ks_threshold is not None else cfg_ks
-        goodput_threshold = goodput_threshold if goodput_threshold is not None else cfg_goodput
-    if ks_threshold is None:
-        ks_threshold = 0.1
-    if goodput_threshold is None:
-        goodput_threshold = 0.5
+    settings = {
+        "ks_threshold": args.ks_threshold,
+        "goodput_threshold": args.goodput_threshold,
+        "pre_fault_baseline_window": args.pre_fault_baseline_window,
+        "post_fault_comparison_window": args.post_fault_comparison_window,
+    }
+    if args.wiring_dir and any(v is None for v in settings.values()):
+        cfg = load_classification_config(args.wiring_dir)
+        for key in settings:
+            if settings[key] is None:
+                settings[key] = cfg.get(key)
+
+    defaults = {
+        "ks_threshold": 0.1,
+        "goodput_threshold": 0.5,
+        "pre_fault_baseline_window": 10.0,
+        "post_fault_comparison_window": 10.0,
+    }
+    for key, default in defaults.items():
+        if settings[key] is None:
+            settings[key] = default
 
     module_path = Path(args.analyse_sweep_module) if args.analyse_sweep_module else Path(__file__).parent / "analyse_sweep.py"
     if not module_path.is_file():
         print(f"ERROR: analyse_sweep.py not found at {module_path}", file=sys.stderr)
         sys.exit(1)
     sys.path.insert(0, str(module_path.parent))
-    import analyse_sweep  # noqa: E402  (import after sys.path manipulation, by design)
+    import analyse_sweep  # noqa: E402
 
     candidates = pd.read_csv(args.candidates)
     required = {"rho", "fault_duration", "label"}
@@ -109,7 +91,12 @@ def main():
     tmp_out = Path(args.output).parent / "_compare_tmp_plots"
     tmp_out.mkdir(parents=True, exist_ok=True)
     real_df = analyse_sweep.load_sweep(
-        real_dir, tmp_out, ks_threshold=ks_threshold, goodput_threshold=goodput_threshold
+        real_dir,
+        tmp_out,
+        ks_threshold=settings["ks_threshold"],
+        goodput_threshold=settings["goodput_threshold"],
+        pre_fault_baseline_window=settings["pre_fault_baseline_window"],
+        post_fault_comparison_window=settings["post_fault_comparison_window"],
     )
 
     if real_df.empty:
@@ -121,9 +108,6 @@ def main():
         )
         sys.exit(0)
 
-    # Reduce (run, server) rows to one worst-case label per run, and recover
-    # rho/fault_duration from each run's own meta.env fields (already
-    # present on real_df via _process_run's baseline_rps/fault_duration_s).
     run_level = (
         real_df.groupby("run_id")
         .agg(
@@ -134,18 +118,12 @@ def main():
         .reset_index()
     )
 
-    # rho isn't stored directly in real_df, but run_id encodes it exactly
-    # (sweep_real.sh names runs "rho{rho}_rf{rho_fault}_fd{fault_duration}"),
-    # so match candidates to runs on that exact prefix plus fault_duration_s,
-    # falling back to the first same-fault_duration run if no exact match.
     merged_rows = []
     for _, cand in candidates.iterrows():
         match = run_level[run_level["fault_duration_s"] == cand["fault_duration"]]
         if match.empty:
             merged_rows.append({**cand.to_dict(), "real_label": None, "confirmed": None, "note": "no matching real-system run found"})
             continue
-        # Among runs with this fault_duration, pick the one whose run_id
-        # embeds this exact rho (run names are rho{rho}_rf{...}_fd{...}).
         target_prefix = f"rho{cand['rho']}_"
         exact = match[match["run_id"].str.startswith(target_prefix)]
         row = exact.iloc[0] if not exact.empty else match.iloc[0]

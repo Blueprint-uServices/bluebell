@@ -8,8 +8,6 @@
     "timeout": 1
   },
 
-  "trace_file": "trace.json",
-
   "sweep": {
     "rho_values": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99],
     "rho_fault": 2,
@@ -29,11 +27,8 @@
     "ks_threshold": 0.1,
     "goodput_threshold": 0.5,
 
-    "comparison_window": 5,
-
-    "n_windows": 20,
-    "settling_window": 3,
-    "classification_window": 3
+    "pre_fault_baseline_window": 10,
+    "post_fault_comparison_window": 10
   },
 
   "throughput_discovery": {

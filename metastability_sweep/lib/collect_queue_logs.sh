@@ -17,13 +17,7 @@ collect_queue_logs() {
         ctr="$(basename "$ctr_dir")"
         found_any=1
 
-        if ! docker inspect "$ctr" > /dev/null 2>&1; then
-            echo "WARNING: no running container named '$ctr' (from ${docker_dir}/${ctr})" \
-                 "-- no queue log collected for it in $(basename "$run_dir")" >&2
-            continue
-        fi
-
-        docker logs "$ctr" 2>&1 | grep LOG > "${run_dir}/queue_${ctr}.log" || true
+        docker compose logs "$ctr" 2>&1 | grep LOG > "${run_dir}/queue_${ctr}.log" || true
     done < <(find "$docker_dir" -mindepth 1 -maxdepth 1 -type d)
 
     if [[ "$found_any" -eq 0 ]]; then

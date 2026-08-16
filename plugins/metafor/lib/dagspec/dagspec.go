@@ -10,9 +10,8 @@
 package dagspec
 
 import (
+	"encoding/json"
 	"sort"
-	"strconv"
-	"strings"
 
 	"github.com/blueprint-uservices/bluebell/plugins/metafor/lib/config"
 )
@@ -107,11 +106,10 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 // renderIntList renders a slice of ints as a Python list literal string,
 // e.g. []int{2, 3} -> "[2, 3]".
 func renderIntList(ids []int) string {
-	strSlice := make([]string, len(ids))
-	for i, v := range ids {
-		strSlice[i] = strconv.Itoa(v)
+	if ids != nil {
+		b, _ := json.Marshal(ids)
+		return string(b)
+	} else {
+		return "[]"
 	}
-	// Join with a comma and space
-	result := strings.Join(strSlice, ", ")
-	return result
 }
