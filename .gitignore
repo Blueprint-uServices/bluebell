@@ -32,12 +32,11 @@ examples/bbel_des/.venv/*
 .venv
 scripts/.venv/*
 scripts/results/*
-<<<<<<< Updated upstream
 experiments/*
 metastability_sweep/results
-=======
 .venv/
-experiments/bbel_des/build/
+experiments/bbel_des/
 metastability_sweep/results/*
-experiments/bbel_des/throughput/*
->>>>>>> Stashed changes
+metastability_sweep/analysis_output/
+metastability_sweep/__pycache__/
+s
