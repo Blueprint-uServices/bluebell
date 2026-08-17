@@ -138,7 +138,7 @@ dag = DAG([
         max_retries={{.MaxRetries}},
         queue_size={{.QueueSize}},
         service_dist=ExponentialDistribution({{.ProcessingRate}}),
-        network_dist=ExponentialDistribution(1.0 / 0.01),
+        network_dist=ExponentialDistribution(5000), #everything is assumed to be running on localhost
         token_bucket=None,
         downstream={{.DownstreamIDs}},
     ),
@@ -147,9 +147,9 @@ dag = DAG([
 
 # ── Source parameters (from config) ──────────────────────────────────────────
 runs        = 1
-queue_size  = {{.SourceArrivalRate}}
+queue_size  = {{ (index .Nodes 0).QueueSize }}
 mean_t      = 1.0 / {{.SourceArrivalRate}}
-timeout_t   = {{.SourceTimeout}}
+timeout_t   = {{.SourceTimeout}}/1000
 max_retries = {{.SourceRetry}}
 
 data_generation(

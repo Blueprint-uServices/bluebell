@@ -62,7 +62,7 @@ deploy_stack() {
     pushd "$BUILD_DIR" > /dev/null || exit
     cp .local.env docker/.env
     pushd docker > /dev/null || exit
-    docker compose up -d
+    docker compose up -d --build
     sleep 2
     popd > /dev/null || exit
     set -a; . ./.local.env; set +a

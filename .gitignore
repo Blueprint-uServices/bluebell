@@ -39,4 +39,5 @@ experiments/bbel_des/
 metastability_sweep/results/*
 metastability_sweep/analysis_output/
 metastability_sweep/__pycache__/
-s
+
+metastability_sweep/result/

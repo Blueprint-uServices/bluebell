@@ -10,6 +10,10 @@
     "rho_values": [
       0.1,
       0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
       0.95,
       0.99
     ],
@@ -35,7 +39,7 @@
     "post_fault_comparison_window": 30
   },
   "throughput_discovery": {
-    "start_tput": 50,
+    "start_tput": 10,
     "max_tput_cap": 1000000,
     "probe_duration": "4s"
   }
