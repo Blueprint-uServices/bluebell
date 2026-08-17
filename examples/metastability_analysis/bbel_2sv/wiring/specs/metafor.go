@@ -3,11 +3,9 @@ package specs
 import (
 	"flag"
 	"fmt"
-	"os"
-	"strings"
 
-	"github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workflow"
-	"github.com/blueprint-uservices/bluebell/examples/metastability_analysis/bbel_1sv/workload/workloadgen"
+	"github.com/blueprint-uservices/bluebell/examples/bbel_des/workflow"
+	"github.com/blueprint-uservices/bluebell/examples/bbel_des/workload/workloadgen"
 	"github.com/blueprint-uservices/bluebell/plugins/workerpool"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
@@ -22,7 +20,6 @@ import (
 )
 
 var (
-	procNamesFile = flag.String("proc-file", "proc.txt", "File to write process names to")
 	flagThreads   = flag.Uint("threads", 1, "Worker pool thread count per service")
 	flagQueue     = flag.Uint("queue", 100, "Worker pool queue size per service")
 	flagRetries   = flag.Int("retries", 1, "Max retry attempts per RPC call")
@@ -31,19 +28,18 @@ var (
 
 var Metafor = cmdbuilder.SpecOption{
 	Name:        "metafor",
-	Description: "Converts Blueprint spec into Metafor DSL",
+	Description: "Converts Blueprint spec into ",
 	Build:       makeMetaforSpec,
 }
 
 func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
-	var procNames []string
 
 	collector := jaeger.Collector(spec, "jaeger")
 
 	apply_defaults := func(spec wiring.WiringSpec, service_name string, threadpool_size uint, queue_size uint, retry int, timeout int) string {
 		workerpool.Instrument(spec, service_name, threadpool_size, queue_size)
-		retries.AddRetriesWithTimeouts(spec, service_name, int64(retry), fmt.Sprintf("%ds", timeout))
+		retries.AddRetriesWithTimeouts(spec, service_name, int64(retry), fmt.Sprintf("%dms", timeout*1000))
 		opentelemetry.Instrument(spec, service_name, collector)
 		http.Deploy(spec, service_name)
 		proc_name := goproc.Deploy(spec, service_name)
@@ -54,41 +50,23 @@ func makeMetaforSpec(spec wiring.WiringSpec) ([]string, error) {
 	server2 := bworkflow.Service[workflow.IfaceServer2](spec, "server2")
 	server1 := bworkflow.Service[workflow.IfaceServer1](spec, "server1", "server2")
 
-	proc_name := apply_defaults(spec, server1,
+	apply_defaults(spec, server1,
 		*flagThreads,
 		*flagQueue,
 		*flagRetries,
 		*flagTimeout,
 	)
-	procNames = append(procNames, proc_name)
-	proc_name = apply_defaults(spec, server2,
+	apply_defaults(spec, server2,
 		*flagThreads,
 		*flagQueue,
 		*flagRetries,
 		*flagTimeout,
 	)
-	procNames = append(procNames, proc_name)
-	// proc_name = apply_defaults(spec, server2, 8, 8, 8, "550ms")
-	// procNames = append(procNames, proc_name)
 
 	services = append(services, server1)
-	// services = append(services, server2)
 
-	wlgen := workload.Generator[workloadgen.SimpleWorkload](spec, "wlgen", server1)
+	wlgen := workload.Generator[workloadgen.ComplexWorkload](spec, "wlgen", server1)
 	services = append(services, wlgen)
 
-	// Write procNames to file
-	if err := writeProcNames(procNames, *procNamesFile); err != nil {
-		return nil, err
-	}
-
 	return services, nil
-}
-
-func writeProcNames(procNames []string, filename string) error {
-	content := strings.Join(procNames, "\n")
-	if content != "" {
-		content += "\n"
-	}
-	return os.WriteFile(filename, []byte(content), 0644)
 }
