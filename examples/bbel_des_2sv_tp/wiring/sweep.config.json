@@ -1,5 +1,6 @@
 {
   "spec": "metafor",
+  "include": "stable,vulnerable,metastable",
   "deploy": {
     "threads": 1,
     "queue": 100,

@@ -23,11 +23,11 @@ func NewServer1(ctx context.Context, server2 IfaceServer2) (IfaceServer1, error)
 }
 
 func (s *ImplServer1) Insert(ctx context.Context) error {
-	for i := 0; i < 1000; i++ {
-		slice := make([]*blob, 0)
-		for j := 0; j < 100; j++ {
-			slice = append(slice, &blob{})
-		}
+	for i := 0; i < 10; i++ {
+			slice := make([]*blob, 0)
+			for j := 0; j < 100; j++ {
+				slice = append(slice, &blob{})
+			}
 	}
 	return s.s2.Insert(ctx)
 }

@@ -58,7 +58,7 @@ section "Stage 2: selecting vulnerable/metastable configs"
 CANDIDATES_CSV="$RESULTS_DIR/candidate_configs.csv"
 python3 "$SCRIPT_DIR/select_configs.py" \
     --input "$RESULTS_DIR/des_analysis/classification_results.csv" \
-    --output "$CANDIDATES_CSV"
+    --output "$CANDIDATES_CSV" --include "stable,vulnerable,metastable"
 
 N_CANDIDATES=$(($(wc -l < "$CANDIDATES_CSV") - 1))
 if [[ "$N_CANDIDATES" -le 0 ]]; then
