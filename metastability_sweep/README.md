@@ -57,7 +57,7 @@ capture" below).
     "total_time": 1000000, "step_time": 0.5, "queue_type": "fifo", "dist": "exp"
   },
   "classification": {
-    "ks_threshold": 0.1, "goodput_threshold": 0.5,
+    "ks_threshold": 0.1, "goodput_threshold": 0.5, //Only parameter that matters, the rest are used to determine vulnerable states.
 
     "pre_fault_baseline_window": 10,      // SHARED, identical value used by both
     "post_fault_comparison_window": 10    // analyse_des.py and analyse_sweep.py --

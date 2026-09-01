@@ -16,3 +16,14 @@ echo 'export PYTHONPATH=~/metafor:~/metafor/metafor' >> ~/.bashrc
 source ~/.bashrc
 ```
 
+## Running example pipeline
+
+To run a metastability finding pipeline on a prepared example (e.g. bbel_des):
+
+```
+cd metastability_sweep
+bash run_pipeline.sh -s /home/zawyar/bluebell/examples/bbel_des/wiring -r ./result
+```
+## List of currently verified working examples
+1. [examples/bbel_des](./examples/bbel_des)
+2. [examples/bbel_des_2sv_tp](./examples/bbel_des_2sv_tp)

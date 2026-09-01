@@ -1,8 +1,8 @@
 
-## bluebell_run.sh
+## bluebell_gen_artifacts.sh
 
 ## Usage:
-   ./bluebell_run.sh [-s WIRING_DIR] [-r results_dir] [PEAK_THROUGHPUT]
+   ./bluebell_gen_artifacts.sh [-s WIRING_DIR] [-r results_dir] [PEAK_THROUGHPUT]
 
  -s WIRING_DIR : path to the (wiring) directory that contains main.go, go.mod, specs/, abstract/, impl/ ...
                  Defaults to the directory of this script if not given.
