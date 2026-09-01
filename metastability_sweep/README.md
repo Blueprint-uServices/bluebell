@@ -1,4 +1,4 @@
-# Metastability sweep pipeline
+# Metastability sweep pipeline (Refactor of misc_scripts using Claude)
 
 Sweeps **request rate x fault duration** at a **fixed fault size**, first in
 the Metafor abstract (DES) model, then replays only the
