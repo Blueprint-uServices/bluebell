@@ -1,3 +1,5 @@
+//Refactored with Claude
+
 // Package koopman implements the Koopman-autoencoder abstract model
 // generator for the Metafor plugin. All data flowing into [NewSpecNode] is
 // used to render a DSL artifact that, together with

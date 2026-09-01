@@ -1,3 +1,4 @@
+//Refactored with Claude
 // Package ctmc implements the CTMC (continuous-time Markov chain) abstract
 // model generator for the Metafor plugin. All data flowing into
 // [NewSpecNode] is used to render the CTMC DSL artifact consumed by

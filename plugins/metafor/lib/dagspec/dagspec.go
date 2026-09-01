@@ -1,3 +1,5 @@
+//Refactored with Claude
+
 // Package dagspec resolves a config.MetaforConfig into the flat, template-ready
 // shape needed by any discrete-event-simulation-style generator (DES, Koopman).
 //

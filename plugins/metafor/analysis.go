@@ -1,4 +1,5 @@
 package metafor
+//Refactored with Claude
 
 import (
 	"errors"

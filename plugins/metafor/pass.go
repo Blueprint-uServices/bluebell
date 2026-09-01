@@ -1,5 +1,6 @@
 package metafor
 
+//Refactored with claude
 import (
 	"encoding/json"
 	"fmt"

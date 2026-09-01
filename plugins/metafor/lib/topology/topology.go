@@ -1,3 +1,5 @@
+//Refactored with Claude
+
 // Package topology answers structural questions about a resolved
 // config.MetaforConfig's server graph: whether it forms a single linear
 // chain (required for CTMC), and -- since a client's entry point into that

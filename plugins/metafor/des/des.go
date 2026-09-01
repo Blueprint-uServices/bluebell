@@ -1,3 +1,5 @@
+//Refactored with Claude
+
 // Package des implements the discrete-event-simulation (DES) abstract model
 // generator for the Metafor plugin. All data flowing into [NewSpecNode] is
 // used to render the DES data-generation DSL artifact.
