@@ -9,11 +9,13 @@ import (
 
 func main() {
 	name := "des_exp"
-	traceFile:="ptraces.json"
-	pass, err := metafor.NewServiceTopologyPass(traceFile,metafor.DES)
+	traceFile := "ptraces.json"
+	pass, err := metafor.NewServiceTopologyPass(traceFile, metafor.DES)
 	if err != nil {
 		panic(err)
 	}
+	pass.WithEntryService("IfaceServer1")
+
 	cmdbuilder.MakeAndExecuteWithPasses(
 		name,
 		[]analysis.IRAnalysisPass{pass},

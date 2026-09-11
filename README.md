@@ -27,3 +27,6 @@ bash run_pipeline.sh -s /home/zawyar/bluebell/examples/bbel_des/wiring -r ./resu
 ## List of currently verified working examples
 1. [examples/bbel_des](./examples/bbel_des)
 2. [examples/bbel_des_2sv_tp](./examples/bbel_des_2sv_tp)
+# TODOs
+1.  remove ks_threshold, total_time,queue_type,dist config from sample config json.
+2. remove the concept of pre- and post-fault comparison windows, since we're just seeing if goodput drops below a certain threshold, which is an absolute measure.
