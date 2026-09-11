@@ -24,7 +24,7 @@
   },
 
   "classification": {
-    "ks_threshold": 0.1,
+    "ks_threshold": 1,
     "goodput_threshold": 0.5,
 
     "pre_fault_baseline_window": 10,

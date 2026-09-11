@@ -34,7 +34,7 @@
     "dist": "exp"
   },
   "classification": {
-    "ks_threshold": 0.2,
+    "ks_threshold": 1,
     "goodput_threshold": 0.5,
     "pre_fault_baseline_window": 30,
     "post_fault_comparison_window": 30

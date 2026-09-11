@@ -23,6 +23,8 @@ To run a metastability finding pipeline on a prepared example (e.g. bbel_des):
 ```
 cd metastability_sweep
 bash run_pipeline.sh -s /home/zawyar/bluebell/examples/bbel_des/wiring -r ./result
+
+bash run_pipeline.sh -s /home/zawyar/bluebell/examples/bbel_des/wiring -r ./result --peak-workload 100 #if you know your exact workload size.
 ```
 ## List of currently verified working examples
 1. [examples/bbel_des](./examples/bbel_des)
