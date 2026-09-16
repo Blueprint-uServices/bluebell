@@ -10,6 +10,8 @@ import (
 func main() {
 	name := "des_exp"
 	traceFile := "ptraces.json"
+	//Uncomment if you want to use the sample ptraces file for tests
+	// traceFile :="ptraces.sample.json"
 	pass, err := metafor.NewServiceTopologyPass(traceFile, metafor.DES)
 	if err != nil {
 		panic(err)
