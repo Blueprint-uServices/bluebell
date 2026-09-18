@@ -183,8 +183,8 @@ func GenerateServiceData(cfg config.MetaforConfig, moduleName string) ([]Service
 
 				// Capture first retry/timeout values
 				if !foundRetryTimeout {
-					retry = ds.Retry
-					timeout = ds.Timeout
+					retry = apiCfg.Retry
+					timeout = apiCfg.Timeout
 					foundRetryTimeout = true
 				}
 

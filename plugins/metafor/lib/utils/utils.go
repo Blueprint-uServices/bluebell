@@ -60,8 +60,8 @@ func ExtractServerConfig(cfg config.MetaforConfig) map[string]map[string]int {
 				}
 				// Avoid duplicate parameters. Only store the first retry/timeout pair you spot. Apply it across the whole client server
 				if _, exists := seen[targetService]; !exists {
-					RTGraph[serviceName]["retry"] = ds.Retry
-					RTGraph[serviceName]["timeout"] = ds.Timeout
+					RTGraph[serviceName]["retry"] = apiCfg.Retry
+					RTGraph[serviceName]["timeout"] = apiCfg.Retry
 
 					seen[targetService] = struct{}{}
 				}

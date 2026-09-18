@@ -1,0 +1,220 @@
+# Metastability sweep pipeline (Refactor of misc_scripts using Claude)
+
+Sweeps **request rate x fault duration** at a **fixed fault size**, first in
+the Metafor abstract (DES) model, then replays only the
+vulnerable/metastable configurations the abstract model found against the
+**real, deployed system**, and reports which were confirmed.
+
+This is `des.sh` generalized from a 3D sweep (rho x rho_fault x
+fault_duration) to a 2D one (rho x fault_duration, rho_fault fixed), plus
+the "sweep.sh" stage `bluebell_run.sh`'s own header comment refers to
+("...and then call sweep.sh with the found peak") but never actually
+included -- built here as `sweep_real.sh`.
+
+## Single source of truth
+
+**Every** parameter this pipeline uses -- deploy config (threads / queue /
+retries / timeout), the rho grid, the fixed fault size (rho_fault), fault
+durations, warmup/tail, DES simulation params, and classification
+thresholds/window sizes -- comes from **one file**:
+
+```
+<WIRING_DIR>/sweep.config.json
+```
+
+living inside the project's wiring directory, next to `impl/`, `abstract/`,
+and `specs/`. Copy `sweep.config.example.json` there and edit it; no script
+in this pipeline hardcodes a default for anything that file covers, and no
+script takes its own copy of a value another stage also needs (rho_fault in
+particular is read once and shared, so the abstract sweep and the
+real-system sweep can never test a different fault size than each other by
+accident).
+
+There's deliberately no `servers` field: deployed container names are read
+directly off the `docker/` subfolder structure inside the build output (see
+"Queue-depth data collection" below), rather than a separately-maintained
+list that could go stale as services are added, removed, or renamed.
+
+There's also no `trace_file` field: the trace file the abstract model is
+built from lives at a fixed path, `<WIRING_DIR>/abstract/ptraces.json` --
+`discover_peak.sh` (stage 0) places it there automatically, so
+`build_abstract.sh` never takes a path as an argument either (see "Trace
+capture" below).
+
+```jsonc
+{
+  "spec": "metafor",                    // -w flag passed to impl/abstract main.go
+  "deploy": {                            // --threads/--queue/--retries/--timeout
+    "threads": 1, "queue": 100, "retries": 1, "timeout": 1
+  },
+  "sweep": {
+    "rho_values": [0.1, 0.2, ..., 0.99], // request-rate grid (dimension 1)
+    "rho_fault": 2,                       // FIXED fault size, held constant
+    "fault_durations": [10, 20, 30],      // fault-duration grid (dimension 2)
+    "warmup": 60, "tail": 60              // seconds before/after the fault window
+  },
+  "des": {                                // passed straight to the DES python script
+    "total_time": 1000000, "step_time": 0.5, "queue_type": "fifo", "dist": "exp"
+  },
+  "classification": {
+    "ks_threshold": 0.1, "goodput_threshold": 0.5, //Only parameter that matters, the rest are used to determine vulnerable states.
+
+    "pre_fault_baseline_window": 10,      // SHARED, identical value used by both
+    "post_fault_comparison_window": 10    // analyse_des.py and analyse_sweep.py --
+                                          // see "comparison window logic" below
+  },
+  "throughput_discovery": {               // stage 0's exponential+binary search
+    "start_tput": 50, "max_tput_cap": 1000000, "probe_duration": "4s"
+  }
+}
+```
+
+`lib/load_config.sh` is the only thing that parses this file (via
+`lib/print_config_env.py`); every stage sources it and calls
+`load_pipeline_config "$WIRING_DIR"`.
+
+### Comparison window logic (shared by both analysis scripts)
+
+`analyse_des.py` and `analyse_sweep.py` both use the *exact same*
+classification logic, driven by the *exact same* two config values --
+there's no separate window model per script anymore:
+
+- **Pre-fault baseline window**: always `[0, pre_fault_baseline_window)`,
+  in seconds from the start of the run/simulation.
+- **Post-fault comparison window**: always
+  `[end - post_fault_comparison_window, end)` -- it always *ends* at the
+  experiment's end time, regardless of when the fault itself occurred.
+  - In `analyse_des.py`, `end` = `sim_time` (already a parameter passed to
+    the DES simulator).
+  - In `analyse_sweep.py`, `end` = `total_duration_s`, read from each run's
+    `meta.env` (`TOTAL_DURATION_S`, written by `sweep_real.sh` as
+    `WARMUP + TAIL` -- "the total time we run the baseline load for").
+- A **single KS statistic** (comparison window vs. baseline window) and a
+  **single goodput ratio** (over the comparison window) drive the label --
+  no sub-windowing, no window count, no settling/lookback parameters. Both
+  scripts skip (rather than misclassify) a run/experiment if either window
+  would overlap the fault itself.
+
+Both `sweep_abstract.sh` and `sweep_real.sh` read the identical
+`pre_fault_baseline_window`/`post_fault_comparison_window` values straight
+from `sweep.config.json` and pass them as
+`--pre-fault-baseline-window`/`--post-fault-comparison-window` to their
+respective analysis script -- so, like `rho_fault`, these can't drift
+between the abstract and real-system stages.
+
+## Pipeline stages
+
+```
+run_pipeline.sh -s WIRING_DIR -r RESULTS_DIR
+```
+
+runs all of these in order:
+
+| Stage | Script | What it does |
+|---|---|---|
+| 0 | `discover_peak.sh` | Deploys the real system, finds its peak throughput (exponential + binary search, same algorithm as `bluebell_run.sh`), then runs a peak-throughput workload and captures + processes a Jaeger trace (also from `bluebell_run.sh`), placing it at `<WIRING_DIR>/abstract/ptraces.json` |
+| 0b | `build_abstract.sh` | Builds the `*_metafor_des_dsl.py` abstract-model script from the wiring dir's spec and the trace file at `<WIRING_DIR>/abstract/ptraces.json` (called automatically by stage 1) |
+| 1 | `sweep_abstract.sh` | 2D sweep (rho x fault_duration, fixed rho_fault) in the abstract model; classifies every point with `analyse_des.py` -> `classification_results.csv` |
+| 2 | `select_configs.py` | Filters to `label in {vulnerable, metastable}` -> `candidate_configs.csv` |
+| 3 | `sweep_real.sh` | Deploys the real system once; replays only the selected configs against it; classifies with `analyse_sweep.py` |
+| 4 | `compare_results.py` | Joins the abstract prediction and the real-system result for each candidate config; reports which were confirmed |
+
+**How stage 3 applies load**, taken from the reference `sweep.sh`: the
+fault isn't a second, independent load stream -- baseline traffic keeps
+running underneath it, so only the *incremental* delta needs to be issued
+to reach the fixed fault target:
+
+```
+baseline_rps = rho        * peak_throughput
+spike_rps    = rho_fault  * peak_throughput     (target TOTAL rate during the fault)
+spike_delta  = spike_rps - baseline_rps          (what's actually issued as the "spike")
+```
+
+If `spike_delta <= 0` for a given candidate (baseline already at/above the
+fixed fault target), that run is skipped, matching the reference script.
+
+**Trace capture** (stage 0, also taken from `bluebell_run.sh`): after
+finding the peak throughput, `discover_peak.sh` redeploys the stack, runs
+one more workload burst at that peak, fetches every Jaeger trace for it,
+and processes them via `$REPO_ROOT/cmd/process_traces` (repo root
+auto-detected via `git rev-parse --show-toplevel` from `WIRING_DIR`,
+overridable with `--repo-root`), placing the result directly at
+`<WIRING_DIR>/abstract/ptraces.json` -- the exact, fixed path
+`build_abstract.sh` reads from, with no path passed between stages at all.
+If Jaeger isn't reachable or `cmd/process_traces` doesn't exist, this step
+warns and continues rather than failing the whole pipeline -- the
+discovered peak throughput is still valid either way, but you'll need to
+place a processed trace file at that path yourself before stage 1 can run.
+
+Each stage is also runnable standalone (see `-h`/header comments in each
+file) if you want to e.g. re-run just the real-system sweep after tweaking
+`sweep.config.json`'s `deploy` block, without re-running the abstract sweep.
+
+Final output: `$RESULTS_DIR/confirmed_metastability_report.csv`, with one
+row per candidate config: `rho`, `fault_duration`, `abstract_label`,
+`real_label`, `confirmed` (bool), plus everything `analyse_des.py` and
+`analyse_sweep.py` produce along the way (plots, per-run CSVs, etc.) under
+`$RESULTS_DIR/des_analysis/` and `$RESULTS_DIR/real_analysis/`.
+
+## Queue-depth data collection
+
+`analyse_sweep.py` classifies real-system runs by comparing each server's
+**queue-length distribution** during/after the fault against its own
+pre-fault baseline. This is a one-shot post-run collection, not a live
+poller, taken directly from the reference `sweep.sh` this pipeline was
+built against: each server already logs queue-depth lines (tagged `LOG`,
+in the `elapsed=<seconds> queue_size=<int>` format `analyse_sweep.py`
+expects) to its own stdout/stderr over the course of a run, so after each
+run finishes, `lib/collect_queue_logs.sh` just does
+
+```
+docker logs <container> 2>&1 | grep LOG > queue_<container>.log
+```
+
+Container names are read directly from the build directory: Blueprint's
+generated `<BUILD_DIR>/docker/` has one subfolder per deployed container,
+and the folder name **is** the container name, so this is a plain
+`find <BUILD_DIR>/docker -mindepth 1 -maxdepth 1 -type d` rather than a
+`sweep.config.json` field to keep in sync as services change. Containers
+that produce no `LOG`-tagged output (e.g. a Jaeger or workload-generator
+sidecar that also has its own `docker/` subfolder) just end up with an
+empty queue log, which `analyse_sweep.py` skips harmlessly.
+
+## Requirements
+
+- `go`, `docker` + `docker compose` (same as `bluebell_run.sh`)
+- `python3` with `pandas`, `numpy`, `scipy`, `matplotlib` (same as
+  `analyse_des.py` / `analyse_sweep.py`)
+- `bash` >= 4 (uses `mapfile`, associative-free but relies on `<<<` and
+  `read -a`)
+
+## Files
+
+```
+sweep.config.example.json   -- config schema; copy into your wiring dir as sweep.config.json
+discover_peak.sh              -- stage 0
+build_abstract.sh             -- stage 0b
+sweep_abstract.sh              -- stage 1
+select_configs.py              -- stage 2
+sweep_real.sh                    -- stage 3
+compare_results.py               -- stage 4
+run_pipeline.sh                   -- orchestrates all of the above
+analyse_des.py, analyse_sweep.py  -- both use the shared two-window
+                                       classification logic described above
+                                       (pre_fault_baseline_window /
+                                       post_fault_comparison_window), a single
+                                       KS + goodput check, no sub-windowing
+reference_sweep.sh                 -- the sweep.sh bluebell_run.sh alluded to; the
+                                       template stage 3's data-collection mechanism
+                                       (queue logs, additive spike, meta.env schema,
+                                       archiving) is taken from, kept for reference
+lib/load_config.sh                 -- sources sweep.config.json into shell vars
+lib/print_config_env.py             -- JSON -> KEY=VALUE flattener used by load_config.sh
+lib/collect_queue_logs.sh            -- docker-logs-based queue-depth collection
+lib/ensure_venv.sh                    -- shared analysis-dependency venv bootstrap
+docs/                                  -- one <name>.md per source file above (except
+                                          reference_sweep.sh), with the explanatory
+                                          comments moved out of the code and into
+                                          line-number-referenced notes -- the source
+                                          files themselves carry no prose comments
+```
