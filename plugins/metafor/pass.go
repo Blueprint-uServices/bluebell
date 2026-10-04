@@ -129,6 +129,7 @@ type ServiceTopologyPass struct {
 	// DES/Koopman generation should treat as the application's entry
 	// point, overriding automatic derivation.
 	entryService string
+	entryAPI     string
 }
 
 // NewServiceTopologyPass instantiates a ServiceTopologyPass that will
@@ -160,7 +161,7 @@ func NewServiceTopologyPass(traceFile string, kinds ...ModelKind) (*ServiceTopol
 	}, nil
 }
 
-// WithEntryService tells ServiceTopologyPass to treat serverName as the
+// WithEntryService tells ServiceTopologyPass to treat serverName.apiName as the
 // application's entry point, instead of requiring it to be automatically
 // and unambiguously derivable from the topology. Call this when Analyze's
 // automatic derivation fails because the application has more than one
@@ -175,8 +176,9 @@ func NewServiceTopologyPass(traceFile string, kinds ...ModelKind) (*ServiceTopol
 // requires the whole topology to be a single linear chain (see IsLinear),
 // which, if true, already has an unambiguous entry point regardless of any
 // override.
-func (p *ServiceTopologyPass) WithEntryService(serverName string) *ServiceTopologyPass {
+func (p *ServiceTopologyPass) WithEntryService(serverName, apiName string) *ServiceTopologyPass {
 	p.entryService = serverName
+	p.entryAPI = apiName
 	return p
 }
 
@@ -304,8 +306,8 @@ func (p *ServiceTopologyPass) Analyze(spec wiring.WiringSpec, app *ir.Applicatio
 	// resolve on its own).
 	var derivedSource config.Source
 	var err error
-	if p.entryService != "" {
-		derivedSource, err = topology.DeriveSourceForServer(&p.rep, p.entryService)
+	if p.entryService != "" && p.entryAPI != "" {
+		derivedSource, err = topology.DeriveSourceForAPI(&p.rep, p.entryService, p.entryAPI)
 	} else {
 		derivedSource, err = topology.DeriveSource(&p.rep)
 	}

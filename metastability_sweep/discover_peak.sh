@@ -85,16 +85,26 @@ trap teardown_stack EXIT
 
 check_burst_errors() {
     local csv_file="$1"
+    local tput="$2"
     [[ ! -f "$csv_file" ]] && return 0
-    awk -F',' -v thresh="$TIMEOUT_US" '
+    local duration_secs="${PROBE_DURATION%s}"
+    awk -F',' \
+        -v tput="$tput" \
+        -v duration="$duration_secs" \
+        -v goodput_thresh="${DISCOVERY_THRESHOLD:-=0.98}" '
         NR == 1 { next }
         NF < 3  { next }
         {
+            total++
             val = $3; gsub(/^[ \t\r]+|[ \t\r]+$/, "", val)
-            dur = $2 + 0
-            if (tolower(val) == "true" && dur >= thresh) { found = 1; exit }
+            if (tolower(val) == "false") completed++
         }
-        END { exit (found ? 0 : 1) }
+        END {
+            expected = tput * duration
+            if (expected <= 0) { exit 1 }
+            goodput_ratio = completed / expected
+            exit (goodput_ratio < goodput_thresh ? 0 : 1)
+        }
     ' "$csv_file"
 }
 
@@ -110,8 +120,8 @@ run_burst() {
         return 1
     fi
     echo "$output" >> "$LOG_FILE"
-    if check_burst_errors "$outfile"; then
-        log "Max throughput condition detected at tput=${tput}"
+    if check_burst_errors "$outfile" "$tput"; then
+        log "Max throughput condition detected at tput=${tput} (goodput below ${DISCOVERY_THRESHOLD:-0.98})"
         return 1
     fi
     return 0

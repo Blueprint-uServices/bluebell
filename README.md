@@ -32,3 +32,4 @@ bash run_pipeline.sh -s /home/zawyar/bluebell/examples/bbel_des/wiring -r ./resu
 # TODOs
 1.  remove ks_threshold, total_time,queue_type,dist config from sample config json.
 2. remove the concept of pre- and post-fault comparison windows, since we're just seeing if goodput drops below a certain threshold, which is an absolute measure.
+3. Note limitation to bluebell: since goodput is empirically measured, sometimes we have to run the experiment a few times to get a reliable goodput measurement.

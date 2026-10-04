@@ -32,6 +32,7 @@
   },
 
   "throughput_discovery": {
+    "discovery_threshold":0.98,
     "start_tput": 50,
     "max_tput_cap": 1000000,
     "probe_duration": "4s"
