@@ -134,7 +134,7 @@ rho_reset      = rho
 dag = DAG([
 {{- range .Nodes}}
     NodeConfig(
-        node_id={{.NodeID}},
+        node_id={{.NodeID}}, #{{.NodeName}}
         threads={{.Threads}},
         timeout={{.Timeout}}/1000,
         max_retries={{.MaxRetries}},

@@ -1,6 +1,8 @@
 {
   "spec": "metafor",
   "include": "stable,vulnerable,metastable",
+  "analysis_only": false,
+  "stop_on_first_metastable": false,
   "deploy": {
     "threads": 1,
     "queue": 100,
