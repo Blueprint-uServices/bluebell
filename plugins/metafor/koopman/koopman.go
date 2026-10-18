@@ -150,7 +150,7 @@ dag = DAG([
 
 # ── Source parameters (from config) ──────────────────────────────────────────
 runs        = 1
-queue_size  = {{.SourceArrivalRate}}
+queue_size  = {{ (index .Nodes 0).QueueSize }}
 mean_t      = 1.0 / {{.SourceArrivalRate}}
 timeout_t   = {{.SourceTimeout}}
 max_retries = {{.SourceRetry}}
