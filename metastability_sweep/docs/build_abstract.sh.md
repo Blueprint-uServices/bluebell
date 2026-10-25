@@ -29,12 +29,19 @@ Prints the path to the built `*_metafor_des_dsl.py` script on stdout.
 - **Lines 28–34**: if it's missing, the error names the exact expected
   path and points at `discover_peak.sh` as the way to produce it
   automatically (or place one there by hand).
-- **Line 40**: the actual build — `go run abstract/main.go` is the
+- **Line 44**: the actual build — `go run abstract/main.go` is the
   `metafor.NewServiceTopologyPass` entry point from the wiring project. Only
   the spec (`-w`) and output directory (`-o`) are supplied; `main.go` loads
   `ptraces.json` from its own `abstract/` directory.
-- **Lines 42–47**: after the build, searches for the generated DES script
+- **Lines 46–51**: after the build, searches for the generated DES script
   by its `*_metafor_des_dsl.py` naming convention rather than assuming a
   fixed path, since the exact filename depends on the app name. If none is
   found, the likely cause (DES not in the spec's requested `ModelKind`
   list) is included in the error rather than just "not found".
+
+## Service-time sidecar
+
+- **Lines 35–37**: warns if `<WIRING_DIR>/abstract/ptraces.service_time.json`
+  is missing. The build still succeeds, but the generated DES script then uses
+  observed throughput as the per-server service rate instead of the measured
+  exclusive handler time.

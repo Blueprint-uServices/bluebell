@@ -296,7 +296,7 @@ func sourceFromEntry(cfg *config.MetaforConfig, entry apiID) (config.Source, err
 			Name:        "client",
 			Target:      entry.server,
 			API:         entry.api,
-			ArrivalRate: uint(api.ProcessingRate),
+			ArrivalRate: api.ProcessingRate, // float: truncating to uint turns rates < 1 req/s into 0
 			Timeout:     uint(api.Timeout),
 			Retry:       api.Retry,
 		}, nil

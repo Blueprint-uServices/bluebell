@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +48,13 @@ func ParseTrace(traceFile string) (*ServiceTopologyTrace, error) {
 		return nil, fmt.Errorf("servicetopology: parsing trace file %q: %w", traceFile, err)
 	}
 	return traceData, nil
+}
+
+// serviceTimeFileFor returns the path of the service-time sidecar that
+// traces.ProcessTraces writes next to its rate file (kept in sync with
+// traces.ServiceTimeFile).
+func serviceTimeFileFor(traceFile string) string {
+	return strings.TrimSuffix(traceFile, filepath.Ext(traceFile)) + ".service_time.json"
 }
 
 // ModelKind selects which abstract model generator a ServiceTopologyPass
@@ -124,8 +132,12 @@ var _ analysis.IRAnalysisPass = (*ServiceTopologyPass)(nil)
 // generating a model that doesn't reflect the real dependency graph.
 type ServiceTopologyPass struct {
 	TraceData ServiceTopologyTrace
-	Kinds     []ModelKind
-	rep       config.MetaforConfig
+	// ServiceTimeData maps service -> method -> mean exclusive handler time
+	// (seconds), loaded best-effort from the sidecar file written by
+	// traces.ProcessTraces. It may be empty (older trace files).
+	ServiceTimeData ServiceTopologyTrace
+	Kinds           []ModelKind
+	rep             config.MetaforConfig
 	// entryService, if set via WithEntryService, names the server that
 	// DES/Koopman generation should treat as the application's entry
 	// point, overriding automatic derivation.
@@ -162,9 +174,18 @@ func NewServiceTopologyPass(traceFile string, kinds ...ModelKind) (*ServiceTopol
 		return nil, err
 	}
 
+	// The service-time sidecar is optional: without it, the DES falls back to
+	// using the observed processing rate as the service rate.
+	serviceTimes, err := ParseTrace(serviceTimeFileFor(traceFile))
+	if err != nil {
+		serviceTimes = &ServiceTopologyTrace{}
+		slog.Warn("servicetopology: no service-time sidecar found; DES service rates fall back to observed throughput", "trace", traceFile)
+	}
+
 	return &ServiceTopologyPass{
-		TraceData: *traceData,
-		Kinds:     uniqueKinds,
+		TraceData:       *traceData,
+		ServiceTimeData: *serviceTimes,
+		Kinds:           uniqueKinds,
 	}, nil
 }
 
@@ -201,6 +222,7 @@ func (p *ServiceTopologyPass) WithOmitUntracedAPIs(omit bool) *ServiceTopologyPa
 	p.omitUntracedAPIs = omit
 	return p
 }
+
 // pruneOmitted removes downstream edges that point at omitted APIs (keys are
 // "Service.Method"), then drops any server left with no APIs, so the graph
 // has no dangling references.
@@ -223,6 +245,7 @@ func (p *ServiceTopologyPass) pruneOmitted(omitted map[string]bool) {
 	}
 	p.rep.Servers = kept
 }
+
 // dedupeAndValidateKinds checks that every requested kind is a recognized
 // ModelKind, drops duplicates (preserving first-seen order), and requires
 // at least one kind to be left. Rejecting bad input here -- at construction
@@ -334,6 +357,7 @@ func (p *ServiceTopologyPass) Analyze(spec wiring.WiringSpec, app *ir.Applicatio
 			}
 			methods[methodName] = config.API{
 				ProcessingRate:     rate,
+				ServiceTime:        p.ServiceTimeData[iface.Name][methodName],
 				DownstreamServices: downstreamServices,
 				Timeout:            int(timeout.Milliseconds()),
 				Retry:              int(maxRetries),

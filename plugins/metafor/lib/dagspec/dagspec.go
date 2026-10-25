@@ -29,6 +29,11 @@ type NodeArgs struct {
 	MaxRetries     int
 	QueueSize      uint
 	ProcessingRate float64
+	// ServiceRate is the per-thread service rate (1 / mean exclusive handler
+	// time) used for the DES service distribution. It is traffic-weighted over
+	// the server's APIs. When the trace carries no service times it falls back
+	// to ProcessingRate, i.e. the previous behaviour.
+	ServiceRate float64
 	// DownstreamIDs is pre-rendered as a Python list literal, e.g. "[2, 3]"
 	DownstreamIDs string
 	NodeName      string //Added node name for traceability
@@ -39,9 +44,14 @@ type SpecArgs struct {
 	Nodes []NodeArgs
 
 	// Source fields, copied through as-is (config already has the right shape)
-	SourceArrivalRate uint
-	SourceTimeout     uint
-	SourceRetry       int
+	// SourceArrivalRate is the traced entry-API rate (req/s). The DES treats it as
+	// the peak workload x_max.
+	SourceArrivalRate float64
+	// MaxQueueSize is the largest queue size over all nodes. The discretised
+	// state space used for Koopman training has to cover it.
+	MaxQueueSize  uint
+	SourceTimeout uint
+	SourceRetry   int
 }
 
 // BuildSpecArgs walks the raw config and produces a flat, already-resolved
@@ -55,19 +65,35 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 		nodeIndex[s.Name] = i + 1
 	}
 	nodes := make([]NodeArgs, 0, len(cfg.Servers))
+	var maxQueue uint
 	for i, s := range cfg.Servers {
 		maxTimeout := 0
 		maxRetry := 0
 		var processingRate float64
 		first := true
+		// Traffic-weighted mean exclusive service time over the server's APIs.
+		var weightSum, timeSum float64
 
 		seenDownstream := make(map[int]bool)
 		var downstreamIDs []int
 
-		for _, api := range s.APIs {
+		// Go randomises map iteration order, so walk the APIs in sorted order:
+		// the chosen processing rate must not change from run to run.
+		apiNames := make([]string, 0, len(s.APIs))
+		for name := range s.APIs {
+			apiNames = append(apiNames, name)
+		}
+		sort.Strings(apiNames)
+
+		for _, apiName := range apiNames {
+			api := s.APIs[apiName]
 			if first {
 				processingRate = api.ProcessingRate
 				first = false
+			}
+			if api.ServiceTime > 0 && api.ProcessingRate > 0 {
+				weightSum += api.ProcessingRate
+				timeSum += api.ProcessingRate * api.ServiceTime
 			}
 			if api.Timeout > maxTimeout {
 				maxTimeout = api.Timeout
@@ -87,6 +113,14 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 		// Deterministic ordering, independent of map iteration order.
 		downstreamIDs = sort.IntSlice(downstreamIDs)
 
+		serviceRate := processingRate
+		if weightSum > 0 && timeSum > 0 {
+			serviceRate = weightSum / timeSum
+		}
+		if q := s.QueueSize; q > maxQueue {
+			maxQueue = q
+		}
+
 		nodes = append(nodes, NodeArgs{
 			NodeID:         i + 1,
 			Threads:        s.ThreadPool,
@@ -94,6 +128,7 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 			MaxRetries:     maxRetry,
 			QueueSize:      s.QueueSize,
 			ProcessingRate: processingRate,
+			ServiceRate:    serviceRate,
 			DownstreamIDs:  renderIntList(downstreamIDs),
 			NodeName:       s.Name,
 		})
@@ -102,6 +137,7 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 	return &SpecArgs{
 		Nodes:             nodes,
 		SourceArrivalRate: cfg.Source.ArrivalRate,
+		MaxQueueSize:      maxQueue,
 		SourceTimeout:     cfg.Source.Timeout,
 		SourceRetry:       cfg.Source.Retry,
 	}

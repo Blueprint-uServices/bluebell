@@ -33,6 +33,10 @@ if [[ ! -f "$PTRACES_FILE" ]]; then
     exit 1
 fi
 
+if [[ ! -f "$ABSTRACT_DIR/ptraces.service_time.json" ]]; then
+    echo "WARNING: $ABSTRACT_DIR/ptraces.service_time.json not found; service rates fall back to observed throughput." >&2
+fi
+
 BUILD_DIR="$RESULTS_DIR/abstract_build"
 
 echo "Building abstract model (spec=$SPEC) -> $BUILD_DIR" >&2

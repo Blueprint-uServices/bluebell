@@ -16,7 +16,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	pass.WithEntryService("IfaceServer1")
+	pass.WithEntryService("IfaceServer1", "Insert")
 	cmdbuilder.MakeAndExecuteWithPasses(
 		name,
 		[]analysis.IRAnalysisPass{pass},

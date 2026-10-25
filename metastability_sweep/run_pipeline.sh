@@ -52,14 +52,17 @@ fi
 echo "Peak throughput: $PEAK_THROUGHPUT"
 
 section "Stage 1: abstract-model sweep"
-"$SCRIPT_DIR/sweep_abstract.sh" -s "$WIRING_DIR" -r "$RESULTS_DIR"
+"$SCRIPT_DIR/sweep_abstract.sh" -s "$WIRING_DIR" -r "$RESULTS_DIR" \
+    --peak-throughput "$PEAK_THROUGHPUT"
 
 section "Stage 2: selecting vulnerable/metastable configs"
 CANDIDATES_CSV="$RESULTS_DIR/candidate_configs.csv"
+source "$SCRIPT_DIR/lib/load_config.sh"
+load_pipeline_config "$WIRING_DIR"
+
 python3 "$SCRIPT_DIR/select_configs.py" \
     --input "$RESULTS_DIR/des_analysis/classification_results.csv" \
-    --output "$CANDIDATES_CSV" 
-#TODO: Pipe --include parameter through config.json
+    --output "$CANDIDATES_CSV" --include $INCLUDE
 N_CANDIDATES=$(($(wc -l < "$CANDIDATES_CSV") - 1))
 if [[ "$N_CANDIDATES" -le 0 ]]; then
     section "No vulnerable/metastable configs found -- pipeline complete"

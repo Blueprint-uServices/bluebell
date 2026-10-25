@@ -44,6 +44,7 @@ capture" below).
 ```jsonc
 {
   "spec": "metafor",                    // -w flag passed to impl/abstract main.go
+  "stop_on_first_metastable": false,  // true = stop the real-system sweep at the first run that is metastable there
   "deploy": {                            // --threads/--queue/--retries/--timeout
     "threads": 1, "queue": 100, "retries": 1, "timeout": 1
   },
@@ -54,7 +55,16 @@ capture" below).
     "warmup": 60, "tail": 60              // seconds before/after the fault window
   },
   "des": {                                // passed straight to the DES python script
-    "total_time": 1000000, "step_time": 0.5, "queue_type": "fifo", "dist": "exp"
+    "total_time": 1000000, "step_time": 0.5, "queue_type": "fifo", "dist": "exp",
+    "request_scale": 1,                   // abstract model carries 1/N of the real request volume
+    "parallel_jobs": "auto",              // abstract grid runs at once: "auto" = all usable cores (capped by memory), or N
+    "parallel_mem_per_job_mb": "auto"     // per-run memory used for that cap: "auto" = estimate from the workload, or MB
+  },
+  "calibration": {                        // see "Abstract-model calibration" below
+    "calib_enabled": true,                // false = skip calibration (raw, uncalibrated service rates)
+    "calib_sim_time": 200,                // simulated seconds per calibration run (raised automatically for low rates)
+    "calib_tolerance": 0.02,              // allowed relative error of goodput at the peak
+    "calib_overload": 2                   // offered load (x peak) used to saturate the model
   },
   "classification": {
     "ks_threshold": 0.1, "goodput_threshold": 0.5, //Only parameter that matters, the rest are used to determine vulnerable states.
@@ -64,7 +74,10 @@ capture" below).
                                           // see "comparison window logic" below
   },
   "throughput_discovery": {               // stage 0's exponential+binary search
-    "start_tput": 50, "max_tput_cap": 1000000, "probe_duration": "4s"
+    "discovery_threshold": 0.9,           // a rate "passes" while goodput/offered >= this; also the
+                                          // abstract model's calibration target (see below)
+    "start_tput": 50, "max_tput_cap": 1000000, "probe_duration": "4s",
+    "calib_duration": "60s"               // wlgen duration of the peak workload used for trace capture
   }
 }
 ```
@@ -110,14 +123,14 @@ run_pipeline.sh -s WIRING_DIR -r RESULTS_DIR
 
 runs all of these in order:
 
-| Stage | Script | What it does |
-|---|---|---|
-| 0 | `discover_peak.sh` | Deploys the real system, finds its peak throughput (exponential + binary search, same algorithm as `bluebell_run.sh`), then runs a peak-throughput workload and captures + processes a Jaeger trace (also from `bluebell_run.sh`), placing it at `<WIRING_DIR>/abstract/ptraces.json` |
-| 0b | `build_abstract.sh` | Builds the `*_metafor_des_dsl.py` abstract-model script from the wiring dir's spec and the trace file at `<WIRING_DIR>/abstract/ptraces.json` (called automatically by stage 1) |
-| 1 | `sweep_abstract.sh` | 2D sweep (rho x fault_duration, fixed rho_fault) in the abstract model; classifies every point with `analyse_des.py` -> `classification_results.csv` |
-| 2 | `select_configs.py` | Filters to `label in {vulnerable, metastable}` -> `candidate_configs.csv` |
-| 3 | `sweep_real.sh` | Deploys the real system once; replays only the selected configs against it; classifies with `analyse_sweep.py` |
-| 4 | `compare_results.py` | Joins the abstract prediction and the real-system result for each candidate config; reports which were confirmed |
+| Stage | Script               | What it does                                                                                                                                                                                                                                                                                                                                |
+| ----- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | `discover_peak.sh`   | Deploys the real system, finds its peak throughput (exponential + binary search, same algorithm as `bluebell_run.sh`), then runs a peak-throughput workload and captures + processes a Jaeger trace (also from `bluebell_run.sh`), placing it at `<WIRING_DIR>/abstract/ptraces.json` together with its `ptraces.service_time.json` sidecar |
+| 0b    | `build_abstract.sh`  | Builds the `*_metafor_des_dsl.py` abstract-model script from the wiring dir's spec and the trace file at `<WIRING_DIR>/abstract/ptraces.json` (called automatically by stage 1)                                                                                                                                                             |
+| 1     | `sweep_abstract.sh`  | Calibrates the abstract model once against the discovered peak, then runs the 2D sweep (rho x fault_duration, fixed rho_fault) in it, with the grid points simulated in parallel across the available cores; classifies every point with `analyse_des.py` -> `classification_results.csv`                                                   |
+| 2     | `select_configs.py`  | Filters to `label in {vulnerable, metastable}` -> `candidate_configs.csv`                                                                                                                                                                                                                                                                   |
+| 3     | `sweep_real.sh`      | Deploys the real system once; replays only the selected configs against it; classifies with `analyse_sweep.py`. With `stop_on_first_metastable` it classifies each run as it finishes and stops at the first real-system `metastable` verdict                                                                                               |
+| 4     | `compare_results.py` | Joins the abstract prediction and the real-system result for each candidate config; reports which were confirmed                                                                                                                                                                                                                            |
 
 **How stage 3 applies load**, taken from the reference `sweep.sh`: the
 fault isn't a second, independent load stream -- baseline traffic keeps
@@ -156,6 +169,56 @@ row per candidate config: `rho`, `fault_duration`, `abstract_label`,
 `analyse_sweep.py` produce along the way (plots, per-run CSVs, etc.) under
 `$RESULTS_DIR/des_analysis/` and `$RESULTS_DIR/real_analysis/`.
 
+## Abstract-model calibration
+
+`rho` means the same thing in both models: the offered load as a fraction of the
+discovered peak `P` (`peak_throughput.txt`). For that to be a fair comparison the
+abstract model has to *behave like the real system at `P`*, so stage 1 calibrates
+it before sweeping.
+
+**Target.** Stage 0 defines `P` as the highest offered rps whose goodput stayed at
+or above `throughput_discovery.discovery_threshold`. The abstract model is
+therefore calibrated so that, offered exactly `P`, it completes
+`discovery_threshold x P` requests per second (within `calibration.calib_tolerance`).
+There is no separate target field: the threshold is the single source of truth.
+
+**Procedure** (`metafor.simulator.calibrate.calibrate_at_peak`, run once via
+`--calib_only`, result in `$RESULTS_DIR/calibration/calibration.json`):
+
+1. Relative per-server service rates come from the trace: the mean *exclusive*
+   handler time of each method (`ptraces.service_time.json`, written by
+   `process_traces` and copied next to `ptraces.json` by stage 0). Throughput
+   alone cannot give them, because in the simulator a thread stays busy while it
+   waits for its downstream call, so path capacity is `threads / sum of service
+   times along the path`, not `threads x rate`.
+2. One global factor `k` scales all service rates. The first estimate matches the
+   *saturation* throughput (driven at `calib_overload x P`) to the target.
+3. `k` is then refined at the real operating point (offered `P`) until the
+   measured goodput is within tolerance. The measurement window is lengthened
+   automatically so it holds about 5000 completions at low rates.
+
+Every grid run then receives `--calib_scale k`, so all points simulate the same
+system and the search is not repeated per point.
+
+**Related settings**
+
+- `des.request_scale = N` simulates 1/N of the real request volume: peak rps,
+  thread pools and queue sizes are divided by N while per-thread service rates and
+  timeouts stay unchanged. It reproduces overload behaviour well and runs much
+  faster, but it needs thread pools and queues that are large compared with N;
+  smaller ones are clamped to 1 (a `[scale]` warning says so). Leave it at 1 for
+  small deployments (e.g. `threads: 1`, `queue: 100`).
+- `throughput_discovery.calib_duration` is a `wlgen_proc` duration string (the
+  trace-capture workload at `P`); `calibration.calib_sim_time` is simulated
+  seconds for the calibration runs. They are unrelated.
+
+**Limits.** Calibration matches the raw completion rate with timeouts and retries
+disabled, so it reproduces the *capacity* the real system showed at `P`, not any
+retry amplification. It assumes the discovery bursts actually reached
+`discovery_threshold` at `P` (a benchmark that never loaded the system only gives
+a lower bound). If the sidecar is missing the model falls back to observed
+throughput as the service rate, and a warning is printed.
+
 ## Queue-depth data collection
 
 `analyse_sweep.py` classifies real-system runs by comparing each server's
@@ -185,13 +248,12 @@ empty queue log, which `analyse_sweep.py` skips harmlessly.
 - `go`, `docker` + `docker compose` (same as `bluebell_run.sh`)
 - `python3` with `pandas`, `numpy`, `scipy`, `matplotlib` (same as
   `analyse_des.py` / `analyse_sweep.py`)
-- `bash` >= 4 (uses `mapfile`, associative-free but relies on `<<<` and
-  `read -a`)
+- `bash` >= 4.3 (`wait -n`, associative arrays, `<<<`, `read -a`)
 
 ## Files
 
 ```
-sweep.config.example.json   -- config schema; copy into your wiring dir as sweep.config.json
+sweep.config.example.json   -- config schema (incl. calibration); copy into your wiring dir as sweep.config.json
 discover_peak.sh              -- stage 0
 build_abstract.sh             -- stage 0b
 sweep_abstract.sh              -- stage 1
