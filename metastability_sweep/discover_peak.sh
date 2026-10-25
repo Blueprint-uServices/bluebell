@@ -44,6 +44,8 @@ OUTFILE_PREFIX="stats"
 TRACES_OUT="$LOG_DIR/traces_wlgen_proc.json"
 PTRACES_OUT="$LOG_DIR/ptraces.json"
 WIRING_TRACE_FILE="$WIRING_DIR/abstract/ptraces.json"
+PTRACES_SVC_OUT="$LOG_DIR/ptraces.service_time.json"
+WIRING_SVC_FILE="$WIRING_DIR/abstract/ptraces.service_time.json"
 TIMEOUT_US=$(( TIMEOUT * 1000000 ))
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') | $*" | tee -a "$LOG_FILE" >&2; }
@@ -53,8 +55,7 @@ deploy_stack() {
     rm -rf "$BUILD_DIR"
     go run -C "$WIRING_DIR/impl" main.go -o "$BUILD_DIR" \
         -w "$SPEC" --threads "$THREADS" --queue "$QUEUE" \
-        --retries "$RETRIES" --timeout "$TIMEOUT" \
-        || { log "ERROR: go run failed"; exit 1; }
+        --retries "$RETRIES" --timeout "$TIMEOUT" > build.log
 
     WGEN_BIN="$BUILD_DIR/wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
     [[ -x "$WGEN_BIN" ]] || { log "ERROR: wlgen binary not found at $WGEN_BIN"; exit 1; }
@@ -84,28 +85,19 @@ teardown_stack() {
 trap teardown_stack EXIT
 
 check_burst_errors() {
-    local csv_file="$1"
-    local tput="$2"
-    [[ ! -f "$csv_file" ]] && return 0
-    local duration_secs="${PROBE_DURATION%s}"
-    awk -F',' \
-        -v tput="$tput" \
-        -v duration="$duration_secs" \
-        -v goodput_thresh="${DISCOVERY_THRESHOLD:-=0.98}" '
-        NR == 1 { next }
-        NF < 3  { next }
-        {
-            total++
-            val = $3; gsub(/^[ \t\r]+|[ \t\r]+$/, "", val)
-            if (tolower(val) == "false") completed++
-        }
+    [[ ! -f "$LOG_FILE" ]] && return 0
+
+    awk -F': *' \
+        -v thresh="${DISCOVERY_THRESHOLD:-0.98}" '
+        /^Total Number of Requests:/ { total = $2 + 0 }
+        /^Successful Requests:/      { success = $2 + 0 }
         END {
-            expected = tput * duration
-            if (expected <= 0) { exit 1 }
-            goodput_ratio = completed / expected
-            exit (goodput_ratio < goodput_thresh ? 0 : 1)
+            if (total <= 0) exit 1
+            goodput = success / total
+            printf "goodput=%.4f (success=%d, total=%d)\n", goodput, success, total > "/dev/stderr"
+            exit (goodput < thresh ? 0 : 1)
         }
-    ' "$csv_file"
+    ' "$LOG_FILE"
 }
 
 run_burst() {
@@ -162,7 +154,7 @@ run_peak_workload() {
     local tput="$1"
     local outfile="$LOG_DIR/${OUTFILE_PREFIX}_peak_${tput}.csv"
     log "=== Phase 3: Running peak-throughput workload at tput=${tput} for trace capture ==="
-    "$WGEN_BIN" --outfile "$outfile" --duration "$PROBE_DURATION" --tput "$tput" >> "$LOG_FILE" 2>&1
+    "$WGEN_BIN" --outfile "$outfile" --duration "$CALIB_DURATION" --tput "$tput" >> "$LOG_FILE" 2>&1
     log "Peak-throughput workload complete."
 }
 
@@ -196,6 +188,13 @@ fetch_all_traces() {
 
     cp "$PTRACES_OUT" "$WIRING_TRACE_FILE"
     log "Trace file placed at ${WIRING_TRACE_FILE}"
+    rm -f "$WIRING_SVC_FILE"
+    if [[ -f "$PTRACES_SVC_OUT" ]]; then
+        cp "$PTRACES_SVC_OUT" "$WIRING_SVC_FILE"
+        log "Service-time file placed at ${WIRING_SVC_FILE}"
+    else
+        log "WARNING: no service-time file at ${PTRACES_SVC_OUT}; the abstract model will use observed throughput as the service rate."
+    fi
 }
 
 deploy_stack

@@ -33,7 +33,16 @@
     "total_time": 1000000,
     "step_time": 0.5,
     "queue_type": "fifo",
-    "dist": "exp"
+    "dist": "exp",
+    "request_scale": 1,
+    "parallel_jobs": "auto",
+    "parallel_mem_per_job_mb": "auto"
+  },
+  "calibration": {
+    "calib_enabled": true,
+    "calib_sim_time": 200,
+    "calib_tolerance": 0.02,
+    "calib_overload": 2
   },
   "classification": {
     "ks_threshold": 1,
@@ -45,6 +54,7 @@
     "discovery_threshold": 0.9,
     "start_tput": 10,
     "max_tput_cap": 1000000,
-    "probe_duration": "4s"
+    "probe_duration": "4s",
+    "calib_duration": "60s"
   }
 }

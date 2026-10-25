@@ -56,15 +56,21 @@ previous run, or from `bluebell_run.sh`) and uses the given value directly.
 - **Line 55 (Stage 1)**: no trace-file argument needed — `sweep_abstract.sh`
   (via `build_abstract.sh`) always reads from the fixed
   `<WIRING_DIR>/abstract/ptraces.json` path.
-- **Lines 57–68 (Stage 2)**: `N_CANDIDATES` is derived by counting CSV
+- **Lines 58–69 (Stage 2)**: `N_CANDIDATES` is derived by counting CSV
   lines minus the header row. Zero candidates is treated as a clean,
-  successful exit (line 67) rather than an error — "every config was
+  successful exit (line 68) rather than an error — "every config was
   stable" is a legitimate pipeline outcome, not a failure.
-- **Lines 70–72 (Stage 3)**: only reached if there's at least one
+- **Lines 71–73 (Stage 3)**: only reached if there's at least one
   candidate; passes the same `PEAK_THROUGHPUT` used (or discovered) in
   stage 0.
-- **Lines 74–79 (Stage 4)**: `--wiring-dir` is passed so
+- **Lines 75–80 (Stage 4)**: `--wiring-dir` is passed so
   `compare_results.py` reads the same classification settings
   `sweep_real.sh` itself used — see `docs/compare_results.py.md`.
-- **Lines 81–85**: final summary of every artifact the pipeline produced,
+- **Lines 82–86**: final summary of every artifact the pipeline produced,
   printed once at the very end regardless of how many candidates existed.
+
+## Peak throughput into stage 1
+
+- **Lines 55–56**: stage 1 now receives `--peak-throughput`, so the abstract
+  model is calibrated against the same peak rps that stage 3 uses to turn `rho`
+  into a request rate.

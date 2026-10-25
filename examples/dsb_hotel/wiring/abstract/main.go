@@ -18,7 +18,7 @@ func main() {
 		panic(err)
 	}
 	pass.WithOmitUntracedAPIs(true) // omit instead of panic
-	pass.WithEntryService("FrontEndService", "SearchHandler")
+	pass.WithEntryService("FrontEndService", "UserHandler")
 	cmdbuilder.MakeAndExecuteWithPasses(
 		name,
 		[]analysis.IRAnalysisPass{pass},

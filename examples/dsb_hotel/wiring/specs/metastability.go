@@ -32,9 +32,9 @@ var Metastability = cmdbuilder.SpecOption{
 func applyMetastabilityScaffolding(spec wiring.WiringSpec, serviceName string) string {
 	collector := jaeger.Collector(spec, "jaeger")
 
+	opentelemetry.Instrument(spec, serviceName, collector)
 	workerpool.Instrument(spec, serviceName, *flagThreads, *flagQueue)
 	retries.AddRetriesWithTimeouts(spec, serviceName, int64(*flagRetries), fmt.Sprintf("%dms", *flagTimeout*1000))
-	opentelemetry.Instrument(spec, serviceName, collector)
 
 	procName := fmt.Sprintf("%s_process", serviceName)
 	ctrName := fmt.Sprintf("%s_container", serviceName)

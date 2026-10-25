@@ -200,7 +200,7 @@ docker ps -aq | xargs -r docker stop 2>/dev/null | xargs -r docker rm 2>/dev/nul
 ELAPSED=$(( SECONDS - START_SECONDS ))
 log "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ==="
 
-echo "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ===">elapsed_real.txt
+echo "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ===">$RESULTS_DIR/elapsed_real.txt
 
 teardown_stack
 trap - EXIT
@@ -209,8 +209,8 @@ mkdir -p "$PROCESSED_DIR/logs"
 cp -r "$SWEEP_LOGS_DIR/." "$PROCESSED_DIR/logs/"
 
 log "=== Classifying real-system runs with analyse_sweep.py ==="
-ensure_venv "$WIRING_DIR"
-"$VENV_PYTHON" "$SCRIPT_DIR/analyse_sweep.py" \
+ensure_venv
+python3 "$SCRIPT_DIR/analyse_sweep.py" \
     --input-dir "$PROCESSED_DIR/logs" \
     --output-dir "$PROCESSED_DIR/analysis" \
     --ks-threshold "$KS_THRESHOLD" \

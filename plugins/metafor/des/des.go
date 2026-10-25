@@ -57,22 +57,28 @@ from metafor.analysis.koopman_experiments.exp_mixing_time_simulation import mixi
 from metafor.analysis.koopman_experiments.exp_mixing_time_learned import mixing_time_learned
 from metafor.simulator.dag import DAG, NodeConfig
 from metafor.simulator.job import ExponentialDistribution
+from metafor.simulator.calibrate import calibrate_at_peak, scale_dag, scale_population
 import argparse
+import json
 import sys
 import matplotlib
 matplotlib.use("Agg")
 # ── CLI arguments (values here are defaults) ─────────────────────────────────
 parser = argparse.ArgumentParser(description="Metafor DES data generation")
 parser.add_argument("--total_time",     type=float, default=1000000,
-                    help="Max simulation time across all runs (s)")
-parser.add_argument("--rho",            type=float, default=0.77,
-                    help="Server utilization rate (ideally 0.7-0.9)")
+                    help="Wall-clock limit (s) for the whole data-generation run "
+                         "(not simulated time)")
+parser.add_argument("--rho",            type=float, default=1.0,
+                    help="Offered load as a fraction of the peak workload "
+                         "(1.0 = the traced peak load; use e.g. 0.7-0.9 for a "
+                         "pre-fault baseline)")
 parser.add_argument("--step_time",      type=float, default=0.5,
                     help="Sampling interval (s)")
 parser.add_argument("--sim_time",       type=float, default=1000,
                     help="Max simulation time per individual run (s)")
 parser.add_argument("--rho_fault",      type=float, default=None,
-                    help="Utilization rate during fault (default: same as rho)")
+                    help="Offered load during the fault, as a fraction of the peak "
+                         "(default: 2 x rho, i.e. an overload trigger)")
 parser.add_argument("--fault_duration", type=float, default=None,
                     help="Fault duration (s) (default: 10%% of sim_time)")
 parser.add_argument("--fault_time",     type=float, default=None,
@@ -91,12 +97,62 @@ parser.add_argument("--dist",           type=str,   default="exp",
                     help="Inter-arrival distribution")
 parser.add_argument("--verbose",        action="store_true",
                     help="Enable verbose logging")
+parser.add_argument("--request_scale", type=float, default=1.0,
+                    help="Abstract-model scale-down: simulate 1/request_scale of the "
+                         "real request volume (e.g. 100 = 100x fewer requests in the "
+                         "system). Divides the peak workload, thread-pool sizes and "
+                         "queue sizes by this factor; per-thread service rates and "
+                         "timeouts are unchanged")
+parser.add_argument("--peak_rps",       type=float, default={{.SourceArrivalRate}},
+                    help="Peak workload (req/s) at the entry API; default is "
+                         "the traced rate")
+parser.add_argument("--target_goodput", type=float, default=1.0,
+                    help="Fraction of the peak workload the system completes when "
+                         "offered --peak_rps (goodput / offered at 1.0 x peak). "
+                         "Calibration sets saturation capacity to "
+                         "target_goodput x peak_rps. 1.0 = capacity just meets the "
+                         "peak; <1.0 = the traced peak already overloads the system")
+parser.add_argument("--calib_scale",    type=float, default=None,
+                    help="Apply this service-rate scale and skip the calibration "
+                         "search (reuse the scale from an earlier --calib_out)")
+parser.add_argument("--calib_only",     action="store_true",
+                    help="Calibrate, write --calib_out, then exit without "
+                         "simulating")
+parser.add_argument("--calib_out",      type=str,   default=None,
+                    help="Write the calibration report (JSON) to this path")
+parser.add_argument("--calib_tolerance", type=float, default=0.02,
+                    help="Relative tolerance on goodput at peak_rps")
+parser.add_argument("--no_calibrate",   action="store_true",
+                    help="Skip calibrating service rates to --peak_rps")
+parser.add_argument("--calib_overload", type=float, default=2.0,
+                    help="Offered load (x peak_rps) used to saturate the "
+                         "system during calibration")
+parser.add_argument("--calib_sim_time", type=float, default=200.0,
+                    help="Simulated seconds per calibration run")
 
 args = parser.parse_args()
 sim_time       = args.sim_time
 rho            = args.rho
-rho_fault      = args.rho_fault if args.rho_fault is not None else rho
+rho_fault      = args.rho_fault if args.rho_fault is not None else 2.0 * rho
 fault_duration = args.fault_duration if args.fault_duration is not None else sim_time * 0.1
+peak_rps       = args.peak_rps / args.request_scale   # workload of the scaled-down model
+
+# A zero arrival rate makes the simulator's expovariate() fail, and a zero
+# peak makes mean_t undefined.
+if rho <= 0 or rho_fault <= 0:
+    parser.error(f"--rho ({rho}) and --rho_fault ({rho_fault}) must be > 0")
+if args.calib_only and (args.calib_scale is not None or args.no_calibrate):
+    parser.error("--calib_only needs a calibration run: do not combine it with "
+                 "--calib_scale or --no_calibrate")
+if args.request_scale < 1:
+    parser.error(f"--request_scale ({args.request_scale}) must be >= 1")
+if not (0 < args.target_goodput <= 1):
+    parser.error(f"--target_goodput ({args.target_goodput}) must be in (0, 1]")
+if peak_rps <= 0:
+    parser.error(
+        f"peak_rps ({peak_rps}) must be > 0; the entry API had no traced "
+        f"throughput. Pass --peak_rps explicitly."
+    )
 
 # ── Fault onset time (s) -> normalized ratio ─────────────────────────────────
 # fault_time is accepted in seconds (same units as sim_time) so callers don't
@@ -139,7 +195,7 @@ dag = DAG([
         timeout={{.Timeout}}/1000,
         max_retries={{.MaxRetries}},
         queue_size={{.QueueSize}},
-        service_dist=ExponentialDistribution({{.ProcessingRate}}),
+        service_dist=ExponentialDistribution({{.ServiceRate}}),
         network_dist=ExponentialDistribution(5000), #everything is assumed to be running on localhost
         token_bucket=None,
         downstream={{.DownstreamIDs}},
@@ -147,10 +203,46 @@ dag = DAG([
 {{- end}}
 ])
 
+# ── Scale the system down to the abstract model's request population ──────
+if args.request_scale != 1.0:
+    dag = scale_population(dag, args.request_scale)
+
+# ── Calibrate service rates to the traced peak workload ─────────────────────
+# Service rates come from exclusive handler times. Path capacity is not simply
+# threads x rate (a thread stays busy while it waits on downstream calls), so
+# rescale all rates by one factor until the simulated saturation throughput
+# equals target_goodput x peak_rps.
+calibration_scale = 1.0
+if args.calib_scale is not None:
+    dag = scale_dag(dag, args.calib_scale)
+    calibration_scale = args.calib_scale
+    print(f"[info] using supplied service-rate scale = {calibration_scale:.4f}",
+          file=sys.stderr)
+elif not args.no_calibrate:
+    dag, calibration = calibrate_at_peak(
+        dag, peak_rps,
+        target_goodput=args.target_goodput,
+        overload=args.calib_overload,
+        sim_time=args.calib_sim_time,
+        tol=args.calib_tolerance,
+        verbose=args.verbose,
+    )
+    calibration_scale = calibration["scale"]
+    print(f"[info] calibrated service-rate scale = {calibration_scale:.4f}: offered "
+          f"{peak_rps:g} req/s the model completes {calibration['measured_rps']:.2f} req/s "
+          f"({calibration['measured_fraction']:.3f} of offered; target "
+          f"{args.target_goodput:g}, error {calibration['relative_error']:+.1%}, "
+          f"converged={calibration['converged']})", file=sys.stderr)
+    if args.calib_out:
+        with open(args.calib_out, "w") as f:
+            json.dump(calibration, f, indent=2)
+if args.calib_only:
+    sys.exit(0)
+
 # ── Source parameters (from config) ──────────────────────────────────────────
 runs        = 1
-queue_size  = {{ (index .Nodes 0).QueueSize }}
-mean_t      = 1.0 / {{.SourceArrivalRate}}
+queue_size  = max(n.queue_size for n in dag)
+mean_t      = 1.0 / peak_rps   # rho is then the offered load as a fraction of peak_rps
 timeout_t   = {{.SourceTimeout}}/1000
 max_retries = {{.SourceRetry}}
 
