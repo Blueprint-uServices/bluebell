@@ -6,6 +6,7 @@
     "retries": 1,
     "timeout": 1
   },
+  "docker_warmup": 20,
   "sweep": {
     "rho_values": [
       0.1,

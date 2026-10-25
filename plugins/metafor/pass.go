@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -130,6 +131,12 @@ type ServiceTopologyPass struct {
 	// point, overriding automatic derivation.
 	entryService string
 	entryAPI     string
+
+	// omitUntracedAPIs controls what happens when an API has no processing
+	// rate in the trace (missing or zero). If false (the default), Analyze
+	// panics, listing every untraced API. If true, those APIs are dropped
+	// from the graph. See WithOmitUntracedAPIs.
+	omitUntracedAPIs bool
 }
 
 // NewServiceTopologyPass instantiates a ServiceTopologyPass that will
@@ -182,6 +189,40 @@ func (p *ServiceTopologyPass) WithEntryService(serverName, apiName string) *Serv
 	return p
 }
 
+// WithOmitUntracedAPIs selects what Analyze does when an API has a
+// processing rate of zero (i.e. it is missing from the trace file or
+// recorded as 0):
+//
+//   - false (default): Analyze panics, listing every API without a trace.
+//   - true: those APIs are omitted from the resulting graph. Downstream
+//     edges pointing at an omitted API are removed too, and servers left
+//     with no APIs are dropped, so the graph has no dangling references.
+func (p *ServiceTopologyPass) WithOmitUntracedAPIs(omit bool) *ServiceTopologyPass {
+	p.omitUntracedAPIs = omit
+	return p
+}
+// pruneOmitted removes downstream edges that point at omitted APIs (keys are
+// "Service.Method"), then drops any server left with no APIs, so the graph
+// has no dangling references.
+func (p *ServiceTopologyPass) pruneOmitted(omitted map[string]bool) {
+	kept := p.rep.Servers[:0]
+	for _, server := range p.rep.Servers {
+		for name, api := range server.APIs {
+			var downstream []config.DownstreamAPI
+			for _, d := range api.DownstreamServices {
+				if !omitted[d.Target+"."+d.API] {
+					downstream = append(downstream, d)
+				}
+			}
+			api.DownstreamServices = downstream
+			server.APIs[name] = api
+		}
+		if len(server.APIs) > 0 {
+			kept = append(kept, server)
+		}
+	}
+	p.rep.Servers = kept
+}
 // dedupeAndValidateKinds checks that every requested kind is a recognized
 // ModelKind, drops duplicates (preserving first-seen order), and requires
 // at least one kind to be left. Rejecting bad input here -- at construction
@@ -224,7 +265,8 @@ func (p *ServiceTopologyPass) Analyze(spec wiring.WiringSpec, app *ir.Applicatio
 	allNodes := app.GetAllIRNodes()
 
 	handlers := workflow.FilterWorkflowNodes(allNodes)
-
+	var untraced []string        // "Service.Method" for every API with no trace
+	omitted := map[string]bool{} // same keys; used for pruning in omit mode
 	for _, handler := range handlers {
 		handlerName := handler.Name()
 
@@ -271,6 +313,16 @@ func (p *ServiceTopologyPass) Analyze(spec wiring.WiringSpec, app *ir.Applicatio
 
 		methods := make(map[string]config.API, len(iface.Methods))
 		for methodName := range iface.Methods {
+			rate := p.TraceData[iface.Name][methodName]
+			if rate == 0 {
+				key := iface.Name + "." + methodName
+				untraced = append(untraced, key)
+				if p.omitUntracedAPIs {
+					omitted[key] = true
+					continue
+				}
+			}
+
 			var downstreamServices []config.DownstreamAPI
 			for _, downstreamCall := range downstreamCalls[methodName] {
 				downstreamServices = append(downstreamServices, config.DownstreamAPI{
@@ -281,7 +333,7 @@ func (p *ServiceTopologyPass) Analyze(spec wiring.WiringSpec, app *ir.Applicatio
 				})
 			}
 			methods[methodName] = config.API{
-				ProcessingRate:     p.TraceData[iface.Name][methodName],
+				ProcessingRate:     rate,
 				DownstreamServices: downstreamServices,
 				Timeout:            int(timeout.Milliseconds()),
 				Retry:              int(maxRetries),
@@ -296,7 +348,18 @@ func (p *ServiceTopologyPass) Analyze(spec wiring.WiringSpec, app *ir.Applicatio
 			OrbitSize:  queueSize / 2,
 		})
 	}
-
+	if len(untraced) > 0 {
+		sort.Strings(untraced) // iface.Methods is a map, so order is random
+		if !p.omitUntracedAPIs {
+			panic(fmt.Sprintf(
+				"servicetopology: %d API(s) have no corresponding trace (processing rate is zero): %s.\n"+
+					"Either add traces for them, or call WithOmitUntracedAPIs(true) on the ServiceTopologyPass "+
+					"to omit these APIs from the generated graph instead.",
+				len(untraced), strings.Join(untraced, ", ")))
+		}
+		slog.Warn("omitting APIs with no trace from service graph", "apis", strings.Join(untraced, ", "))
+		p.pruneOmitted(omitted)
+	}
 	// The application's entry point (config.Source) is derived from the
 	// discovered topology itself -- see package topology -- rather than
 	// being supplied separately as an input that could drift out of sync.

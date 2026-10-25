@@ -143,7 +143,7 @@ exponential_search() {
         log "Even the starting throughput (${START_TPUT}) triggered the max throughput condition."
         exit 1
     fi
-    failing_tput=$(( current_tput * 2 ))
+    failing_tput=$((current_tput))
     log "Exponential phase complete. last_good=${last_good_tput} failing=${failing_tput}"
 }
 

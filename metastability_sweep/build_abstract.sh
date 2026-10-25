@@ -36,7 +36,10 @@ fi
 BUILD_DIR="$RESULTS_DIR/abstract_build"
 
 echo "Building abstract model (spec=$SPEC) -> $BUILD_DIR" >&2
-go run -C "$WIRING_DIR/abstract" main.go -w "$SPEC" -o "$BUILD_DIR">&2
+go run -C "$WIRING_DIR/abstract" main.go -w "$SPEC" -o "$BUILD_DIR" --threads "$THREADS" \
+        --queue "$QUEUE" \
+        --retries "$RETRIES" \
+        --timeout "$TIMEOUT">&2
 
 SCRIPT=$(find "$BUILD_DIR" -maxdepth 3 -name '*_metafor_des_dsl.py' 2>/dev/null | head -n1)
 if [[ -z "${SCRIPT:-}" ]]; then

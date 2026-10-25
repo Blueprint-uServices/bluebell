@@ -1,0 +1,53 @@
+{
+  "spec": "metastability",
+  "include": "metastable",
+  "deploy": {
+    "threads": 8,
+    "queue": 10000,
+    "retries": 1,
+    "timeout": 5
+  },
+  "analysis_only": true,
+  "stop_on_first_metastable": false,
+  "docker_warmup":20,
+  "sweep": {
+    "rho_values": [
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      0.99
+    ],
+    "rho_fault": 2,
+    "fault_durations": [
+      10,
+      20,
+      30
+    ],
+    "warmup": 60,
+    "tail": 60
+  },
+  "des": {
+    "total_time": 150,
+    "step_time": 0.2,
+    "queue_type": "fifo",
+    "dist": "exp"
+  },
+  "classification": {
+    "ks_threshold": 2,
+    "goodput_threshold": 0.1,
+    "pre_fault_baseline_window": 30,
+    "post_fault_comparison_window": 30
+  },
+  "throughput_discovery": {
+    "discovery_threshold": 0.4,
+    "start_tput": 100,
+    "max_tput_cap": 1000000,
+    "probe_duration": "4s"
+  }
+}

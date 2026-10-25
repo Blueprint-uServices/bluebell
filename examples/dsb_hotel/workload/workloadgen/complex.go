@@ -86,7 +86,7 @@ func (w *complexWldGen) RunRequest(ctx context.Context, stat_chan chan Stat) {
 
 func (w *complexWldGen) Run(ctx context.Context) error {
 	wrk := NewWorkload()
-	wrk.AddAPI("SearchHandler", w.RunSearchHandler, 60)
+	wrk.AddAPI("SearchHandler", w.RunSearchHandler, 100)
 	// Initialize the engine
 	engine, err := NewEngine(*outfile, *tput, *duration, wrk)
 	if err != nil {

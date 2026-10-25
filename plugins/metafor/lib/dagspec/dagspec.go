@@ -31,6 +31,7 @@ type NodeArgs struct {
 	ProcessingRate float64
 	// DownstreamIDs is pre-rendered as a Python list literal, e.g. "[2, 3]"
 	DownstreamIDs string
+	NodeName      string //Added node name for traceability
 }
 
 // SpecArgs is the top-level struct passed to a DES-family template.
@@ -49,10 +50,10 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 	// Build name -> 1-based node_id map first, since downstream resolution
 	// needs to see every server regardless of iteration order.
 	nodeIndex := make(map[string]int, len(cfg.Servers))
+
 	for i, s := range cfg.Servers {
 		nodeIndex[s.Name] = i + 1
 	}
-
 	nodes := make([]NodeArgs, 0, len(cfg.Servers))
 	for i, s := range cfg.Servers {
 		maxTimeout := 0
@@ -94,6 +95,7 @@ func BuildSpecArgs(cfg *config.MetaforConfig) *SpecArgs {
 			QueueSize:      s.QueueSize,
 			ProcessingRate: processingRate,
 			DownstreamIDs:  renderIntList(downstreamIDs),
+			NodeName:       s.Name,
 		})
 	}
 

@@ -109,6 +109,8 @@ ensure_venv "$WIRING_DIR"
     --input-dir "$SWEEP_DIR" \
     --output-dir "$RESULTS_DIR/des_analysis"
 
-ELAPSED=$(( SECONDS - START_SECONDS ))
+ELAPSED=$(( SECONDS - START_SECONDS )) 
+
 echo "=== Abstract sweep + classification complete in ${ELAPSED}s ==="
+echo "=== Abstract sweep + classification complete in ${ELAPSED}s ===" >elapsed.txt
 echo "Results: $RESULTS_DIR/des_analysis/classification_results.csv"

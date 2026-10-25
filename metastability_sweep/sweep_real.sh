@@ -81,8 +81,23 @@ build_stack() {
         exit 1
     fi
     cp "$BUILD_DIR/.local.env" "$BUILD_DIR/docker/.env"
-}
+    docker compose -f "$BUILD_DIR/docker/docker-compose.yml" build
 
+}
+reclaim_memory() {
+    # 1. Tear down the previous run completely (-v also removes the anonymous Mongo volumes)
+    docker compose -f "$BUILD_DIR/docker/docker-compose.yml" down -v --remove-orphans 2>/dev/null || true
+    docker ps -aq | xargs -r docker rm -f -v 2>/dev/null || true
+    docker volume prune -f  >/dev/null
+    docker network prune -f >/dev/null
+
+    # 2. Flush dirty pages, drop page cache/dentries/inodes, defragment free memory
+    sync
+    echo 3 | sudo tee /proc/sys/vm/drop_caches    >/dev/null
+    echo 1 | sudo tee /proc/sys/vm/compact_memory >/dev/null
+
+    sleep 2
+}
 restart_stack() {
     docker ps -aq | xargs -r docker stop 2>/dev/null | xargs -r docker rm 2>/dev/null || true
     docker compose -f "$BUILD_DIR/docker/docker-compose.yml" up -d
@@ -101,7 +116,6 @@ teardown_stack() {
 trap teardown_stack EXIT
 
 build_stack
-
 mapfile -t CONFIG_LINES < <(python3 - "$CONFIGS_CSV" <<'PYEOF'
 import csv, sys
 with open(sys.argv[1]) as f:
@@ -138,7 +152,7 @@ for line in "${CONFIG_LINES[@]}"; do
     mkdir -p "$run_dir"
     log "=== Run ${run_name}: baseline_rps=${baseline_rps} spike_rps=${spike_rps} spike_delta=${spike_delta}" \
         "warmup=${WARMUP}s fault_duration=${fault_duration}s tail=${TAIL}s ==="
-
+    reclaim_memory
     restart_stack
 
     BASELINE_DR=$(( WARMUP + TAIL ))
@@ -185,6 +199,8 @@ docker ps -aq | xargs -r docker stop 2>/dev/null | xargs -r docker rm 2>/dev/nul
 
 ELAPSED=$(( SECONDS - START_SECONDS ))
 log "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ==="
+
+echo "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ===">elapsed_real.txt
 
 teardown_stack
 trap - EXIT
