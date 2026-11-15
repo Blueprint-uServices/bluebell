@@ -1,6 +1,7 @@
 {
   "spec": "metafor",
   "include": "stable,vulnerable,metastable",
+  "abstract_model": "des",
   "analysis_only": false,
   "stop_on_first_metastable": false,
   "deploy": {
@@ -43,6 +44,15 @@
     "calib_sim_time": 200,
     "calib_tolerance": 0.02,
     "calib_overload": 2
+  },
+  "ctmc": {
+    "ctmc_max_states": 3000,
+    "ctmc_request_scale": "auto",
+    "ctmc_step_time": 0.5,
+    "ctmc_baseline": "window",
+    "ctmc_chain_model": "fixed",
+    "ctmc_control": true,
+    "ctmc_structure": false
   },
   "classification": {
     "ks_threshold": 1,

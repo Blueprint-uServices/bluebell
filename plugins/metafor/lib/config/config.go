@@ -74,3 +74,50 @@ func GetMaxRetryAndTimeout(cfg MetaforConfig) (maxRetry, maxTimeout int) {
 	}
 	return
 }
+
+// ServiceRate is the per-thread service rate, in requests per second, that the
+// abstract models use for this API: the reciprocal of the mean exclusive
+// handler time when the trace provided one, otherwise the observed
+// ProcessingRate.
+func (a API) ServiceRate() float64 {
+	if a.ServiceTime > 0 {
+		return 1.0 / a.ServiceTime
+	}
+	return a.ProcessingRate
+}
+
+// TimeoutSeconds returns the source timeout in seconds. The config stores
+// timeouts in milliseconds, the CTMC model works in seconds.
+func (s Source) TimeoutSeconds() float64 {
+	return float64(s.Timeout) / 1000.0
+}
+
+func (c MetaforConfig) calleeAPI(d DownstreamAPI) (API, bool) {
+	for _, s := range c.Servers {
+		if s.Name == d.Target {
+			api, ok := s.APIs[d.API]
+			return api, ok
+		}
+	}
+	return API{}, false
+}
+
+// CallTimeoutSeconds returns the timeout, in seconds, of the call `d` made while
+// serving `caller`. A timeout is configured on the API being called, so the
+// callee's value is used; the caller's own value is the fallback when the
+// callee is not in the configuration.
+func (c MetaforConfig) CallTimeoutSeconds(caller API, d DownstreamAPI) float64 {
+	if callee, ok := c.calleeAPI(d); ok {
+		return float64(callee.Timeout) / 1000.0
+	}
+	return float64(caller.Timeout) / 1000.0
+}
+
+// CallRetries returns the retry count of the call `d`, with the same
+// callee-first lookup as CallTimeoutSeconds.
+func (c MetaforConfig) CallRetries(caller API, d DownstreamAPI) int {
+	if callee, ok := c.calleeAPI(d); ok {
+		return callee.Retry
+	}
+	return caller.Retry
+}

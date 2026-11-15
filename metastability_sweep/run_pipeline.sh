@@ -6,9 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WIRING_DIR=""
 RESULTS_DIR=""
 PEAK_THROUGHPUT=""
+MODEL_ARG=""
 
 usage() {
-    echo "Usage: $0 -s WIRING_DIR -r RESULTS_DIR [--peak-throughput N]" >&2
+    echo "Usage: $0 -s WIRING_DIR -r RESULTS_DIR [--peak-throughput N] [--model des|ctmc]" >&2
     exit 1
 }
 
@@ -17,6 +18,7 @@ while [[ $# -gt 0 ]]; do
         -s) WIRING_DIR="$2"; shift 2 ;;
         -r) RESULTS_DIR="$2"; shift 2 ;;
         --peak-throughput) PEAK_THROUGHPUT="$2"; shift 2 ;;
+        --model) MODEL_ARG="$2"; shift 2 ;;
         -h|--help) usage ;;
         *) echo "Unknown argument: $1" >&2; usage ;;
     esac
@@ -33,6 +35,13 @@ if [[ ! -f "$WIRING_DIR/sweep.config.json" ]]; then
     echo "Copy $SCRIPT_DIR/sweep.config.example.json there and edit it first." >&2
     exit 1
 fi
+
+source "$SCRIPT_DIR/lib/load_config.sh"
+# shellcheck source=lib/abstract_model.sh
+source "$SCRIPT_DIR/lib/abstract_model.sh"
+load_pipeline_config "$WIRING_DIR"
+resolve_abstract_model "$MODEL_ARG"
+echo "Abstract model: $ABSTRACT_MODEL"
 
 section() { echo; echo "########################################################"; echo "# $*"; echo "########################################################"; }
 
@@ -51,17 +60,14 @@ else
 fi
 echo "Peak throughput: $PEAK_THROUGHPUT"
 
-section "Stage 1: abstract-model sweep"
+section "Stage 1: abstract-model sweep (${ABSTRACT_MODEL^^})"
 "$SCRIPT_DIR/sweep_abstract.sh" -s "$WIRING_DIR" -r "$RESULTS_DIR" \
-    --peak-throughput "$PEAK_THROUGHPUT"
+    --peak-throughput "$PEAK_THROUGHPUT" --model "$ABSTRACT_MODEL"
 
 section "Stage 2: selecting vulnerable/metastable configs"
 CANDIDATES_CSV="$RESULTS_DIR/candidate_configs.csv"
-source "$SCRIPT_DIR/lib/load_config.sh"
-load_pipeline_config "$WIRING_DIR"
-
 python3 "$SCRIPT_DIR/select_configs.py" \
-    --input "$RESULTS_DIR/des_analysis/classification_results.csv" \
+    --input "$RESULTS_DIR/$ABS_ANALYSIS_SUBDIR/classification_results.csv" \
     --output "$CANDIDATES_CSV" --include $INCLUDE
 N_CANDIDATES=$(($(wc -l < "$CANDIDATES_CSV") - 1))
 if [[ "$N_CANDIDATES" -le 0 ]]; then
@@ -82,7 +88,7 @@ python3 "$SCRIPT_DIR/compare_results.py" \
     --output "$RESULTS_DIR/confirmed_metastability_report.csv"
 
 section "Pipeline complete"
-echo "Abstract classification : $RESULTS_DIR/des_analysis/classification_results.csv"
+echo "Abstract classification : $RESULTS_DIR/$ABS_ANALYSIS_SUBDIR/classification_results.csv"
 echo "Candidate configs        : $CANDIDATES_CSV"
 echo "Real-system runs         : $RESULTS_DIR/sweep_logs/"
 echo "Final report              : $RESULTS_DIR/confirmed_metastability_report.csv"

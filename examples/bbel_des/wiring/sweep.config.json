@@ -1,6 +1,8 @@
 {
   "spec": "metafor",
   "include": "stable,metastable",
+  "stop_on_first_metastable": false,
+  "abstract_model": "des",
   "deploy": {
     "threads": 1,
     "queue": 100,
@@ -42,8 +44,17 @@
     "calib_sim_time": 200,
     "calib_tolerance": 0.02,
     "calib_overload": 2,
-      "parallel_jobs": "auto",
-      "parallel_mem_per_job_mb": "auto"
+    "parallel_jobs": "auto",
+    "parallel_mem_per_job_mb": "auto"
+  },
+  "ctmc": {
+    "ctmc_max_states": 3000,
+    "ctmc_request_scale": "auto",
+    "ctmc_step_time": 0.5,
+    "ctmc_baseline": "window",
+    "ctmc_chain_model": "fixed",
+    "ctmc_control": true,
+    "ctmc_structure": false
   },
   "classification": {
     "ks_threshold": 1,

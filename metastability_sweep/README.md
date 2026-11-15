@@ -45,6 +45,7 @@ capture" below).
 {
   "spec": "metafor",                    // -w flag passed to impl/abstract main.go
   "stop_on_first_metastable": false,  // true = stop the real-system sweep at the first run that is metastable there
+  "abstract_model": "des",              // "des" or "ctmc": the abstract model stage 1 sweeps (--model overrides)
   "deploy": {                            // --threads/--queue/--retries/--timeout
     "threads": 1, "queue": 100, "retries": 1, "timeout": 1
   },
@@ -65,6 +66,15 @@ capture" below).
     "calib_sim_time": 200,                // simulated seconds per calibration run (raised automatically for low rates)
     "calib_tolerance": 0.02,              // allowed relative error of goodput at the peak
     "calib_overload": 2                   // offered load (x peak) used to saturate the model
+  },
+  "ctmc": {                               // used when abstract_model is "ctmc"; see "The CTMC model" below
+    "ctmc_max_states": 3000,              // state budget: the request scale is raised until the model fits
+    "ctmc_request_scale": "auto",         // "auto" or an integer: one modelled job stands for N requests
+    "ctmc_step_time": 0.5,                // seconds between recorded points (calibration uses at least 1)
+    "ctmc_baseline": "window",            // "window" = pre-fault window (as the DES analysis), "stationary"
+    "ctmc_chain_model": "fixed",          // multi-server model: "fixed" or the stock "original" (see below)
+    "ctmc_control": true,                 // also run the same schedule without the fault
+    "ctmc_structure": false               // also compute stationary goodput and the relaxation time
   },
   "classification": {
     "ks_threshold": 0.1, "goodput_threshold": 0.5, //Only parameter that matters, the rest are used to determine vulnerable states.
@@ -126,7 +136,7 @@ runs all of these in order:
 | Stage | Script               | What it does                                                                                                                                                                                                                                                                                                                                |
 | ----- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0     | `discover_peak.sh`   | Deploys the real system, finds its peak throughput (exponential + binary search, same algorithm as `bluebell_run.sh`), then runs a peak-throughput workload and captures + processes a Jaeger trace (also from `bluebell_run.sh`), placing it at `<WIRING_DIR>/abstract/ptraces.json` together with its `ptraces.service_time.json` sidecar |
-| 0b    | `build_abstract.sh`  | Builds the `*_metafor_des_dsl.py` abstract-model script from the wiring dir's spec and the trace file at `<WIRING_DIR>/abstract/ptraces.json` (called automatically by stage 1)                                                                                                                                                             |
+| 0b    | `build_abstract.sh`  | Builds the `*_metafor_des_dsl.py` (or, for `--model ctmc`, `*_metafor_dsl.py`) abstract-model script from the wiring dir's spec and the trace file at `<WIRING_DIR>/abstract/ptraces.json` (called automatically by stage 1)                                                                                                                                                             |
 | 1     | `sweep_abstract.sh`  | Calibrates the abstract model once against the discovered peak, then runs the 2D sweep (rho x fault_duration, fixed rho_fault) in it, with the grid points simulated in parallel across the available cores; classifies every point with `analyse_des.py` -> `classification_results.csv`                                                   |
 | 2     | `select_configs.py`  | Filters to `label in {vulnerable, metastable}` -> `candidate_configs.csv`                                                                                                                                                                                                                                                                   |
 | 3     | `sweep_real.sh`      | Deploys the real system once; replays only the selected configs against it; classifies with `analyse_sweep.py`. With `stop_on_first_metastable` it classifies each run as it finishes and stops at the first real-system `metastable` verdict                                                                                               |
@@ -219,6 +229,45 @@ retry amplification. It assumes the discovery bursts actually reached
 a lower bound). If the sidecar is missing the model falls back to observed
 throughput as the service rate, and a warning is printed.
 
+## The CTMC model
+
+`abstract_model: "ctmc"` (or `run_pipeline.sh --model ctmc`) replaces the discrete-event simulator in stage 1 by an
+exact Markov-chain analysis. Everything else, including the config, the classification thresholds and stages 2 to 4,
+is shared. Run the two models in separate results directories.
+
+**What runs.** The generated `*_metafor_dsl.py` builds the CTMC from the trace-derived configuration and exposes the
+same command line as the DES script (`--rho`, `--rho_fault`, `--sim_time`, `--fault_time`, `--fault_duration`,
+`--peak_rps`, `--calib_only`, `--calib_scale`, ...). A run starts empty, runs `warmup` seconds at `rho x peak`, the
+fault at `rho_fault x peak`, then the tail, by applying matrix exponentials to the probability vector: no sampling
+noise, and about 4 s per run at 2500 states. `--visualize` keeps the old equilibrium plots.
+
+**Classification** is the DES rule (`analyse_ctmc.py`): worst-server goodput in the comparison window below the
+threshold means metastable; otherwise KS below its threshold means stable, else vulnerable. Goodput here is
+`1 - lost / offered` from the chain's own transition rates, and KS compares queue-length distributions. Per run it
+also reports `recovery_time`, a no-fault `control_label`, and `trigger_attributable`, which separates a collapse the
+fault caused from one that happens anyway.
+
+**Calibration** works as for the DES: the service rates come from the trace and one global factor is found so that,
+offered the discovered peak from an empty start, the worst-server goodput equals `discovery_threshold`
+(`calib_sim_time` is the horizon; `calib_tolerance` applies).
+
+**Limits that matter**
+
+- Only a single server or a *serial chain* is supported. The plugin rejects fan-out topologies when generating the
+  artifact rather than modelling part of them.
+- The state space is the product of `queue x orbit` over servers (orbit is half the queue), so realistic sizes do
+  not fit. `ctmc_request_scale` shrinks queues, orbits, arrival and service rates by N (one modelled job stands for N
+  requests). Utilisation and queueing delay are kept, but the model gets noisier, so **severity is understated at high
+  N**: in a test the KS distance fell from 0.77 to 0.28 between N=1 and N=10 while the label stayed the same. Check a
+  result at a smaller N when it matters, and do not compare KS values across different N.
+- The stock multi-server CTMC has two problems that make chains misbehave, so `ctmc_chain_model: "fixed"` (the
+  default) corrects them: a downstream server with an empty queue made every upstream request count as timed out
+  (so even 0.5 req/s showed heavy retries), and a downstream server received only `lambda x P(parent busy)` of the
+  flow its parent completed. `"original"` restores the stock behaviour. The correction is in the metafor module, not
+  in the repo's CTMC classes.
+- `Program.build()` is not used for chains (it gives the downstream server the root's service rate and adds it as an
+  external arrival rate); each server uses its own rate and the retry policy of the call that reaches it.
+
 ## Queue-depth data collection
 
 `analyse_sweep.py` classifies real-system runs by comparing each server's
@@ -261,6 +310,7 @@ select_configs.py              -- stage 2
 sweep_real.sh                    -- stage 3
 compare_results.py               -- stage 4
 run_pipeline.sh                   -- orchestrates all of the above
+analyse_ctmc.py                    -- the CTMC counterpart of analyse_des.py (same rule, same outputs)
 analyse_des.py, analyse_sweep.py  -- both use the shared two-window
                                        classification logic described above
                                        (pre_fault_baseline_window /
@@ -271,6 +321,7 @@ reference_sweep.sh                 -- the sweep.sh bluebell_run.sh alluded to; t
                                        (queue logs, additive spike, meta.env schema,
                                        archiving) is taken from, kept for reference
 lib/load_config.sh                 -- sources sweep.config.json into shell vars
+lib/abstract_model.sh               -- maps the chosen abstract model (des/ctmc) to its directories and artifact name
 lib/print_config_env.py             -- JSON -> KEY=VALUE flattener used by load_config.sh
 lib/collect_queue_logs.sh            -- docker-logs-based queue-depth collection
 lib/ensure_venv.sh                    -- shared analysis-dependency venv bootstrap

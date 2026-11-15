@@ -46,6 +46,12 @@ fi
 
 load_pipeline_config "$WIRING_DIR"
 
+STOP_ON_FIRST_METASTABLE="${STOP_ON_FIRST_METASTABLE:-False}"
+case "${STOP_ON_FIRST_METASTABLE,,}" in
+    true|false) ;;
+    *) echo "ERROR: stop_on_first_metastable must be true or false, got '$STOP_ON_FIRST_METASTABLE'" >&2; exit 1 ;;
+esac
+
 for fd in $FAULT_DURATIONS; do
     if (( fd > TAIL )); then
         echo "WARNING: fault_duration=${fd}s exceeds tail=${TAIL}s in sweep.config.json." \
@@ -57,6 +63,7 @@ done
 echo "Config: $CONFIG_FILE"
 echo "  deploy: threads=$THREADS queue=$QUEUE retries=$RETRIES timeout=$TIMEOUT"
 echo "  rho_fault (fault size, fixed): $RHO_FAULT"
+echo "  stop_on_first_metastable: ${STOP_ON_FIRST_METASTABLE,,}"
 echo "  warmup/tail: ${WARMUP}s / ${TAIL}s"
 echo "  peak_throughput: $PEAK_THROUGHPUT"
 
@@ -133,6 +140,11 @@ fi
 log "Loaded ${#CONFIG_LINES[@]} candidate config(s) from $CONFIGS_CSV"
 
 START_SECONDS=$SECONDS
+ATTEMPTED=0
+STOPPED_AT=""
+if [[ "${STOP_ON_FIRST_METASTABLE,,}" == "true" ]]; then
+    ensure_venv
+fi
 
 for line in "${CONFIG_LINES[@]}"; do
     IFS=',' read -r rho fault_duration <<< "$line"
@@ -150,6 +162,7 @@ for line in "${CONFIG_LINES[@]}"; do
     fi
 
     mkdir -p "$run_dir"
+    ATTEMPTED=$(( ATTEMPTED + 1 ))
     log "=== Run ${run_name}: baseline_rps=${baseline_rps} spike_rps=${spike_rps} spike_delta=${spike_delta}" \
         "warmup=${WARMUP}s fault_duration=${fault_duration}s tail=${TAIL}s ==="
     reclaim_memory
@@ -193,14 +206,30 @@ TOTAL_DURATION_S=${BASELINE_DR}
 EOF
 
     log "Run ${run_name} complete -> ${run_dir}"
+
+    if [[ "${STOP_ON_FIRST_METASTABLE,,}" == "true" ]]; then
+        verdict="$(python3 "$SCRIPT_DIR/lib/classify_run.py" \
+            --run-dir "$run_dir" \
+            --ks-threshold "$KS_THRESHOLD" \
+            --goodput-threshold "$GOODPUT_THRESHOLD" \
+            --pre-fault-baseline-window "$PRE_FAULT_BASELINE_WINDOW" \
+            --post-fault-comparison-window "$POST_FAULT_COMPARISON_WINDOW")" || verdict="error"
+        log "Run ${run_name} verdict: ${verdict}"
+        if [[ "$verdict" == "metastable" ]]; then
+            STOPPED_AT="$run_name"
+            log "stop_on_first_metastable: ${run_name} is metastable on the real system; skipping the remaining candidates"
+            break
+        fi
+    fi
 done
 
 docker ps -aq | xargs -r docker stop 2>/dev/null | xargs -r docker rm 2>/dev/null || true
 
 ELAPSED=$(( SECONDS - START_SECONDS ))
-log "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ==="
+SUMMARY="Real-system sweep complete in ${ELAPSED}s (${ATTEMPTED} of ${#CONFIG_LINES[@]} candidate(s) attempted${STOPPED_AT:+, stopped early after metastable run $STOPPED_AT})"
+log "=== ${SUMMARY} ==="
 
-echo "=== Real-system sweep complete in ${ELAPSED}s (${#CONFIG_LINES[@]} candidate(s) attempted) ===">$RESULTS_DIR/elapsed_real.txt
+echo "=== ${SUMMARY} ===" >"$RESULTS_DIR/elapsed_real.txt"
 
 teardown_stack
 trap - EXIT
@@ -210,10 +239,11 @@ cp -r "$SWEEP_LOGS_DIR/." "$PROCESSED_DIR/logs/"
 
 log "=== Classifying real-system runs with analyse_sweep.py ==="
 ensure_venv
+#Do not mark any states as vulnerable if performing a real system analysis 
 python3 "$SCRIPT_DIR/analyse_sweep.py" \
     --input-dir "$PROCESSED_DIR/logs" \
     --output-dir "$PROCESSED_DIR/analysis" \
-    --ks-threshold "$KS_THRESHOLD" \
+    --ks-threshold "2" \
     --goodput-threshold "$GOODPUT_THRESHOLD" \
     --pre-fault-baseline-window "$PRE_FAULT_BASELINE_WINDOW" \
     --post-fault-comparison-window "$POST_FAULT_COMPARISON_WINDOW" \
@@ -230,6 +260,8 @@ rho_fault (fixed)         : $RHO_FAULT
 Deploy: threads=$THREADS queue=$QUEUE retries=$RETRIES timeout=$TIMEOUT
 Warmup/tail (s)             : $WARMUP / $TAIL
 Total runs                   : $N_RUNS
+Stop on first metastable      : ${STOP_ON_FIRST_METASTABLE,,}
+Stopped early after            : ${STOPPED_AT:-no}
 KS threshold                  : $KS_THRESHOLD
 Goodput threshold               : $GOODPUT_THRESHOLD
 Pre-fault baseline window         : ${PRE_FAULT_BASELINE_WINDOW}s

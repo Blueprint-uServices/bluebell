@@ -75,6 +75,36 @@ const (
 	Koopman
 )
 
+// ModelKindsFromEnv returns the model kinds listed in the environment variable
+// `name` (comma-separated, case-insensitive: ctmc, des, koopman), or `defaults`
+// when the variable is unset or empty. Wiring mains use it so the metastability
+// pipeline can ask for a CTMC artifact without editing the wiring.
+func ModelKindsFromEnv(name string, defaults ...ModelKind) ([]ModelKind, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return defaults, nil
+	}
+	var kinds []ModelKind
+	for _, part := range strings.Split(raw, ",") {
+		switch strings.ToLower(strings.TrimSpace(part)) {
+		case "":
+			continue
+		case "ctmc":
+			kinds = append(kinds, CTMC)
+		case "des":
+			kinds = append(kinds, DES)
+		case "koopman":
+			kinds = append(kinds, Koopman)
+		default:
+			return nil, fmt.Errorf("%s: unknown model %q (want ctmc, des and/or koopman)", name, strings.TrimSpace(part))
+		}
+	}
+	if len(kinds) == 0 {
+		return defaults, nil
+	}
+	return kinds, nil
+}
+
 // String renders a ModelKind by name (e.g. "DES") instead of a bare
 // integer, so error messages stay readable.
 func (k ModelKind) String() string {

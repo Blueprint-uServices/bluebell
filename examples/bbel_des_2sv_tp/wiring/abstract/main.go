@@ -12,7 +12,11 @@ func main() {
 	traceFile := "ptraces.json"
 	//Uncomment if you want to use the sample ptraces file for tests
 	// traceFile :="ptraces.sample.json"
-	pass, err := metafor.NewServiceTopologyPass(traceFile, metafor.DES)
+	kinds, err := metafor.ModelKindsFromEnv("METAFOR_MODELS", metafor.DES)
+	if err != nil {
+		panic(err)
+	}
+	pass, err := metafor.NewServiceTopologyPass(traceFile, kinds...)
 	if err != nil {
 		panic(err)
 	}

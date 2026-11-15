@@ -14,9 +14,20 @@ func main() {
 	// traceFile :="ptraces.sample.json"
 	name := "des_exp"
 
-	pass, err := metafor.NewServiceTopologyPass(traceFile, metafor.DES)
+	kinds, err := metafor.ModelKindsFromEnv("METAFOR_MODELS", metafor.DES)
+
 	if err != nil {
+
 		panic(err)
+
+	}
+
+	pass, err := metafor.NewServiceTopologyPass(traceFile, kinds...)
+
+	if err != nil {
+
+		panic(err)
+
 	}
 	pass.WithEntryService("IfaceServer1","Insert")
 
